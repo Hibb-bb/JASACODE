@@ -4,6 +4,10 @@ Training script for random DAG structures.
 Each batch samples a fresh Erdos-Renyi DAG with N nodes and edge probability p.
 All B examples in the batch share the DAG structure but have independent CPTs.
 The transformer learns to predict P(X_target=1 | parent_config) from context.
+
+With --graph-family complementary, each batch instead uses one of the two
+complementary DAGs in data/complementary_graphs.py, and evaluation is on
+those two graphs.
 """
 from __future__ import annotations
 
@@ -30,6 +34,8 @@ from data import (
     get_mixed_graph_structures_5node,
     get_mixed_graph_structures_10node,
     get_structure_names,
+    get_complementary_pair_templates,
+    get_complementary_pair_names,
 )
 from utils import ICLLightningModule, evaluate_tv_over_context_with_baselines, EvalSpec
 
@@ -41,6 +47,10 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
 
     # Data / batch
+    parser.add_argument("--graph-family", type=str, default="random",
+                        choices=["random", "complementary"],
+                        help="random: Erdos-Renyi DAG per batch. complementary: one of "
+                             "the two complementary DAGs per batch (edge-prob args ignored).")
     parser.add_argument("--batch-size", type=int, default=64,
                         help="Number of graphs per batch (B).")
     parser.add_argument("--num-nodes", type=int, default=5,
@@ -92,32 +102,37 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 #  Evaluation helpers                                                      #
 # ====================================================================== #
 
-def evaluate_on_fixed_structures(args, model, run_dir):
-    """Evaluate on the fixed tree/chain/general structures to test generalization."""
+def evaluate_on_fixed_structures(args, model, run_dir, named_templates=None):
+    """
+    Evaluate on fixed structures: tree/chain/general by default, or on the
+    given list of (name, BNTemplate) pairs.
+    """
     print("\n" + "=" * 70)
     print("EVALUATING ON FIXED STRUCTURES (generalization test)")
     print("=" * 70)
 
-    N = args.num_nodes
-    if N == 5:
-        structures = get_mixed_graph_structures_5node(seed=args.seed + 5000)
-    elif N == 7:
-        structures = get_mixed_graph_structures(seed=args.seed + 5000)
-    elif N == 10:
-        structures = get_mixed_graph_structures_10node(seed=args.seed + 5000)
-    else:
-        print(f"  Skipping fixed-structure eval (no predefined structures for N={N})")
-        return None
-
-    structure_names = get_structure_names()
+    if named_templates is None:
+        N = args.num_nodes
+        if N == 5:
+            structures = get_mixed_graph_structures_5node(seed=args.seed + 5000)
+        elif N == 7:
+            structures = get_mixed_graph_structures(seed=args.seed + 5000)
+        elif N == 10:
+            structures = get_mixed_graph_structures_10node(seed=args.seed + 5000)
+        else:
+            print(f"  Skipping fixed-structure eval (no predefined structures for N={N})")
+            return None
+        named_templates = [
+            (name, compile_template_from_structure(bn))
+            for bn, name in zip(structures, get_structure_names())
+        ]
 
     eval_dir = os.path.join(run_dir + "_eval", "fixed_structures")
     os.makedirs(eval_dir, exist_ok=True)
 
     param_rng = np.random.default_rng(args.seed + 2000)
 
-    for bn, name in zip(structures, structure_names):
-        template = compile_template_from_structure(bn)
+    for name, template in named_templates:
         print(f"\n  {name}: {template.num_nodes} nodes, topo={template.topo_nodes}")
 
         p1_list = init_graph_params_uniform(
@@ -197,10 +212,16 @@ def main():
     args = get_args()
 
     N = args.num_nodes
-    print(f"Random DAG training: N={N} nodes")
+    print(f"Random DAG training: N={N} nodes, graph family={args.graph_family}")
 
-    # Determine edge probability description
-    if args.edge_prob is not None:
+    family_templates = None
+    if args.graph_family == "complementary":
+        family_templates = list(zip(get_complementary_pair_names(),
+                                    get_complementary_pair_templates(N)))
+        edge_str = "complementary"
+        for name, tpl in family_templates:
+            print(f"  {name} parents per column: {[p.tolist() for p in tpl.parent_idx]}")
+    elif args.edge_prob is not None:
         edge_str = f"p={args.edge_prob}"
         print(f"  Edge probability: {args.edge_prob} (fixed)")
     else:
@@ -247,7 +268,10 @@ def main():
 
     # ---- Dataset
     print("Creating random DAG dataset...")
-    train_ds = RandomDAGICLDataset(seed=args.seed, spec=spec)
+    train_ds = RandomDAGICLDataset(
+        seed=args.seed, spec=spec,
+        templates=[tpl for _, tpl in family_templates] if family_templates else None,
+    )
 
     train_loader = torch.utils.data.DataLoader(
         train_ds,
@@ -287,8 +311,11 @@ def main():
     else:
         context_str = f"{args.min_context_len}to{args.max_context_len}"
 
-    conn_tag = "" if ensure_connected else "_noconn"
-    run_name = f"rdag_seed{args.seed}_{N}nodes_{edge_str}_ctx{context_str}{conn_tag}"
+    if family_templates is not None:
+        run_name = f"comp_seed{args.seed}_{N}nodes_ctx{context_str}"
+    else:
+        conn_tag = "" if ensure_connected else "_noconn"
+        run_name = f"rdag_seed{args.seed}_{N}nodes_{edge_str}_ctx{context_str}{conn_tag}"
     run_dir = os.path.join(args.output_dir, run_name)
     os.makedirs(run_dir, exist_ok=True)
 
@@ -342,11 +369,16 @@ def main():
     trained_model.eval()
 
     # ---- Evaluation
-    # 1. Evaluate on random DAGs
-    evaluate_on_random_dags(args, trained_model, run_dir)
+    if family_templates is not None:
+        # Evaluate on the training family itself
+        evaluate_on_fixed_structures(args, trained_model, run_dir,
+                                     named_templates=family_templates)
+    else:
+        # 1. Evaluate on random DAGs
+        evaluate_on_random_dags(args, trained_model, run_dir)
 
-    # 2. Evaluate on fixed structures (generalization)
-    evaluate_on_fixed_structures(args, trained_model, run_dir)
+        # 2. Evaluate on fixed structures (generalization)
+        evaluate_on_fixed_structures(args, trained_model, run_dir)
 
     print("\n" + "=" * 70)
     print("ALL DONE!")

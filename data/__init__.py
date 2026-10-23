@@ -18,6 +18,7 @@ from .mixed_graphs import (
 )
 from .random_dag import sample_random_dag
 from .random_dag_dataset import RandomDAGBatchSpec, RandomDAGICLDataset
+from .complementary_graphs import get_complementary_pair_templates, get_complementary_pair_names
 
 
 __all__ = [
@@ -46,4 +47,7 @@ __all__ = [
     "sample_random_dag",
     "RandomDAGBatchSpec",
     "RandomDAGICLDataset",
+    # Complementary two-graph family
+    "get_complementary_pair_templates",
+    "get_complementary_pair_names",
 ]

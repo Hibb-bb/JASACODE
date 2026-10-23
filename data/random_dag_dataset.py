@@ -11,7 +11,7 @@ Each batch:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Any, Iterator, Optional
+from typing import Dict, Any, Iterator, Optional, Sequence
 
 import numpy as np
 import torch
@@ -46,13 +46,16 @@ class RandomDAGICLDataset(IterableDataset):
     Every batch gets a brand-new Erdos-Renyi DAG.  All B examples in the
     batch share the same DAG structure but have independent CPTs.
 
+    If `templates` is given, each batch instead uses one of these fixed
+    structures, chosen uniformly at random; everything else is unchanged.
+
     Output per batch:
         x      : (B, L, N+1)  masked observations + target index
         y      : (B,)         Bayesian CPT estimate (scalar probability)
         graph_id       : (B,)
         topo_nodes     : list[str]
         target_index   : int
-        edge_prob_used : float   (the p used for this batch)
+        edge_prob_used : float   (the p used for this batch; nan with `templates`)
     """
 
     def __init__(
@@ -60,6 +63,7 @@ class RandomDAGICLDataset(IterableDataset):
         seed: int,
         spec: RandomDAGBatchSpec,
         return_full: bool = True,
+        templates: Optional[Sequence[BNTemplate]] = None,
     ) -> None:
         super().__init__()
         self.spec = spec
@@ -70,6 +74,14 @@ class RandomDAGICLDataset(IterableDataset):
         if N < 2:
             raise BNError(f"num_nodes must be >= 2, got {N}")
         self.num_nodes = N
+
+        self.templates = list(templates) if templates is not None else None
+        if self.templates is not None:
+            if not self.templates:
+                raise BNError("templates must be non-empty")
+            for tpl in self.templates:
+                if tpl.num_nodes != N:
+                    raise BNError(f"template has {tpl.num_nodes} nodes, expected {N}")
 
     # ------------------------------------------------------------------ #
     #  helpers                                                             #
@@ -103,13 +115,18 @@ class RandomDAGICLDataset(IterableDataset):
         device = self.spec.device
 
         while True:
-            # 1. Sample edge probability and random DAG
-            p_edge = self._sample_edge_prob()
-            dag = sample_random_dag(N, p_edge, self.rng,
-                                    ensure_connected=self.spec.ensure_connected)
+            if self.templates is not None:
+                # 1-2. Pick one of the fixed structures
+                p_edge = float("nan")
+                template: BNTemplate = self.templates[int(self.rng.integers(len(self.templates)))]
+            else:
+                # 1. Sample edge probability and random DAG
+                p_edge = self._sample_edge_prob()
+                dag = sample_random_dag(N, p_edge, self.rng,
+                                        ensure_connected=self.spec.ensure_connected)
 
-            # 2. Compile to template
-            template: BNTemplate = compile_template_from_structure(dag)
+                # 2. Compile to template
+                template = compile_template_from_structure(dag)
 
             # 3. Sample B random CPT sets
             p1_list = init_graph_params_uniform(
