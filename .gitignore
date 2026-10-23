@@ -13,3 +13,4 @@ eval_results/
 slurm_log/
 test_phase3/
 .venv/
+.tmp/

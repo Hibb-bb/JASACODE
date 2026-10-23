@@ -7,7 +7,8 @@ a 2x2 figure:
   (a) Transformer — per-node lines
   (b) Bayesian Inference — per-node lines
   (c) Naive Inference — per-node lines
-  (d) Averaged across nodes — all 3 methods
+  (d) Averaged across nodes — all 3 methods (plus "Bayes (union parents)" if
+      every seed's CSV has a tv_union_bayes column)
 
 Supports two evaluation modes:
   --eval-type random_dags   (default) — aggregate over random DAG eval CSVs
@@ -42,6 +43,8 @@ parser.add_argument("--num-nodes", type=int, default=5,
 parser.add_argument("--seeds", type=int, nargs="+",
                     default=[1111, 2222, 3333, 4444, 5555],
                     help="List of seeds to aggregate over")
+parser.add_argument("--title", type=str, default=None,
+                    help="Override the figure title")
 args = parser.parse_args()
 
 
@@ -61,8 +64,11 @@ plt.rcParams.update({
 
 # ── Load data across seeds ──────────────────────────────────────────────
 SEEDS = args.seeds
+BASE_COLS = ["tv_model", "tv_naive", "tv_bayes"]
+UNION_COL = "tv_union_bayes"
 
 rows = []
+seeds_with_union = []
 for seed in SEEDS:
     # Build eval directory path:
     #   {output_dir}/{run_prefix}_seed{seed}_{run_suffix}_eval/{eval_subdir}/
@@ -92,15 +98,16 @@ for seed in SEEDS:
         df = pd.read_csv(csv_path)
 
     # Aggregate per (context_len, target_index) for this seed (mean over episodes/DAGs)
+    seed_cols = BASE_COLS + ([UNION_COL] if UNION_COL in df.columns else [])
     seed_vals = (
-        df.groupby(["context_len", "target_index"], as_index=False)[
-            ["tv_model", "tv_naive", "tv_bayes"]
-        ]
+        df.groupby(["context_len", "target_index"], as_index=False)[seed_cols]
         .mean()
         .rename(columns={"context_len": "num_examples"})
     )
     seed_vals["seed"] = seed
     rows.append(seed_vals)
+    if UNION_COL in df.columns:
+        seeds_with_union.append(seed)
 
 if not rows:
     raise FileNotFoundError(
@@ -108,12 +115,13 @@ if not rows:
     )
 
 wide_df = pd.concat(rows, ignore_index=True)
+value_cols = BASE_COLS + ([UNION_COL] if len(seeds_with_union) == len(rows) else [])
 print(f"Loaded {len(rows)} seed(s) for eval_type='{args.eval_type}'")
 
 
 # ── Aggregate across seeds ──────────────────────────────────────────────
 agg = (
-    wide_df.groupby(["num_examples", "target_index"])[["tv_model", "tv_naive", "tv_bayes"]]
+    wide_df.groupby(["num_examples", "target_index"])[value_cols]
     .agg(["mean", "std"])
     .reset_index()
 )
@@ -128,11 +136,11 @@ agg.columns = [_flatten_col(c) for c in agg.columns]
 
 # ── For top-right panel: average across target_index first (per seed) ───
 avg_per_seed = (
-    wide_df.groupby(["num_examples", "seed"], as_index=False)[["tv_model", "tv_naive", "tv_bayes"]]
+    wide_df.groupby(["num_examples", "seed"], as_index=False)[value_cols]
     .mean()
 )
 avg_agg = (
-    avg_per_seed.groupby("num_examples")[["tv_model", "tv_naive", "tv_bayes"]]
+    avg_per_seed.groupby("num_examples")[value_cols]
     .agg(["mean", "std"])
     .reset_index()
 )
@@ -193,7 +201,10 @@ for col, label in [
     ("tv_model", "Transformer"),
     ("tv_naive", "Naive"),
     ("tv_bayes", "Bayes"),
+    (UNION_COL, "Bayes (union parents)"),
 ]:
+    if col not in value_cols:
+        continue
     sub = avg_agg.sort_values("num_examples")
     x = sub["num_examples"].values
     y = sub[f"{col}_mean"].values
@@ -212,7 +223,9 @@ for ax, label in zip(axes.flat, ["(a)", "(b)", "(c)", "(d)"]):
             fontsize=font_size, fontweight="bold", va="top", ha="left")
 
 # Overall title
-if args.eval_type == "random_dags":
+if args.title is not None:
+    title_str = args.title
+elif args.eval_type == "random_dags":
     title_str = f"Random DAG ({args.num_nodes} Nodes)"
 else:
     structure_label = args.structure.replace("_", " ").title()

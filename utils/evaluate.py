@@ -140,19 +140,20 @@ def _naive_context_tot_at_prefix(
     return out
 
 
-def _bayes_cpt_from_context(
+def _mle_given_parent_set(
     X_full: np.ndarray,
-    template: BNTemplate,
+    parents_idx: np.ndarray,
     target_index: int,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """
-    Bayesian CPT baseline (known DAG): MLE P(X_t=1 | parent_cfg) from masked context.
-    Zero count for test parent config -> nan.
+    MLE P(X_t=1 | cfg of parents_idx) from masked context, for any parent set.
+    Returns (p_hat, tot), both (B,): tot counts context rows matching the test cfg,
+    and p_hat is nan where tot == 0.
     """
     B, L, N = X_full.shape
     m = L - 1
     t = int(target_index)
-    parents_idx = template.parent_idx[t]
+    parents_idx = np.asarray(parents_idx, dtype=np.int64)
     k = int(parents_idx.size)
     K = 1 << k
 
@@ -170,44 +171,15 @@ def _bayes_cpt_from_context(
         cfg_test = _compute_parent_cfg(X_mask[:, L - 1, :], parents_idx)
 
     p_hat = np.empty((B,), dtype=np.float64)
+    tot_at_cfg = np.empty((B,), dtype=np.int64)
     for i in range(B):
         tot = np.bincount(cfg_ctx[i], minlength=K).astype(np.float64)
         one = np.bincount(cfg_ctx[i], weights=y_ctx[i], minlength=K).astype(np.float64)
         cfg = int(cfg_test[i])
         den = tot[cfg]
+        tot_at_cfg[i] = int(den)
         p_hat[i] = one[cfg] / den if den > 0 else np.nan
-    return p_hat
-
-
-def _bayes_context_tot_at_test_cfg(
-    X_full: np.ndarray,
-    template: BNTemplate,
-    target_index: int,
-) -> np.ndarray:
-    """Count context rows whose parent cfg matches test parent cfg. (B,) int64."""
-    B, L, N = X_full.shape
-    m = L - 1
-    t = int(target_index)
-    parents_idx = template.parent_idx[t]
-    k = int(parents_idx.size)
-    K = 1 << k
-
-    X_mask = _icl_masked_x(X_full, target_index)
-    X_ctx = X_mask[:, :m, :]
-    if k == 0:
-        cfg_ctx = np.zeros((B, m), dtype=np.int64)
-        cfg_test = np.zeros((B,), dtype=np.int64)
-    else:
-        cfg_ctx = _compute_parent_cfg(
-            X_ctx.reshape(B * m, N), parents_idx
-        ).reshape(B, m)
-        cfg_test = _compute_parent_cfg(X_mask[:, L - 1, :], parents_idx)
-
-    out = np.empty((B,), dtype=np.int64)
-    for i in range(B):
-        tot = np.bincount(cfg_ctx[i], minlength=K).astype(np.int64)
-        out[i] = tot[int(cfg_test[i])]
-    return out
+    return p_hat, tot_at_cfg
 
 
 def evaluate_tv_over_context_with_baselines(
@@ -215,12 +187,16 @@ def evaluate_tv_over_context_with_baselines(
     template: BNTemplate,
     p1_list_fixed: List[np.ndarray],
     spec: EvalSpec,
+    union_parent_idx: Optional[Sequence[np.ndarray]] = None,
 ) -> None:
     """
     Evaluates model, naive baseline (paper-correct: FC MLE), and Bayesian baseline (known DAG).
 
     Naive: graph-agnostic MLE P(X_t | x_0..x_{t-1}) — conditions on all preceding nodes.
     Bayes: MLE using true parents only. No smoothing; non-finite TV -> 1.0.
+    Union Bayes (only if union_parent_idx is given): same MLE, conditioning on
+    union_parent_idx[t], column indices of the union of parents of column t over a
+    family of training structures.
     If m=0, tv_naive is 1.0. If no context row matches the relevant cfg, TV -> 1.0.
     """
     N = template.num_nodes
@@ -232,6 +208,12 @@ def evaluate_tv_over_context_with_baselines(
         K = 1 << k
         if p1_list_fixed[i].shape != (num_graphs, K):
             raise BNError(f"p1_list_fixed[{i}] must have shape ({num_graphs},{K}), got {p1_list_fixed[i].shape}")
+    if union_parent_idx is not None:
+        if len(union_parent_idx) != N:
+            raise BNError("union_parent_idx must have length equal to template.num_nodes")
+        for t, pidx in enumerate(union_parent_idx):
+            if np.any(np.asarray(pidx) >= t):
+                raise BNError(f"union_parent_idx[{t}] must only contain columns < {t}")
 
     rng = np.random.default_rng(spec.seed)
 
@@ -256,6 +238,8 @@ def evaluate_tv_over_context_with_baselines(
         "p_hat_bayes",
         "tv_bayes",
     ]
+    if union_parent_idx is not None:
+        fieldnames += ["p_hat_union_bayes", "tv_union_bayes"]
 
     with out_path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -300,28 +284,34 @@ def evaluate_tv_over_context_with_baselines(
                     naive_tot = _naive_context_tot_at_prefix(X_full, t)
                     tv_naive = np.where(naive_tot == 0, 1.0, tv_naive)
 
-                    p_hat_bayes = _bayes_cpt_from_context(X_full, template, t).astype(np.float64)
+                    p_hat_bayes, bayes_tot = _mle_given_parent_set(X_full, parents_idx, t)
                     tv_bayes = _tv_abs_binary_safe(p_hat_bayes, p_true)
-                    bayes_tot = _bayes_context_tot_at_test_cfg(X_full, template, t)
                     tv_bayes = np.where(bayes_tot == 0, 1.0, tv_bayes)
 
+                    if union_parent_idx is not None:
+                        p_hat_union, union_tot = _mle_given_parent_set(X_full, union_parent_idx[t], t)
+                        tv_union = _tv_abs_binary_safe(p_hat_union, p_true)
+                        tv_union = np.where(union_tot == 0, 1.0, tv_union)
+
                     for i in range(B):
-                        writer.writerow(
-                            {
-                                "context_len": int(m),
-                                "target_index": int(t),
-                                "episode": int(episode_offset + i),
-                                "p_true": float(p_true[i]),
-                                "y_test": int(y_test[i]),
-                                "parents_cfg": int(cfg[i]),
-                                "p_hat_model": float(p_hat_model[i]),
-                                "tv_model": float(tv_model[i]),
-                                "p_hat_naive": float(p_hat_naive[i]),
-                                "tv_naive": float(tv_naive[i]),
-                                "p_hat_bayes": float(p_hat_bayes[i]),
-                                "tv_bayes": float(tv_bayes[i]),
-                            }
-                        )
+                        row = {
+                            "context_len": int(m),
+                            "target_index": int(t),
+                            "episode": int(episode_offset + i),
+                            "p_true": float(p_true[i]),
+                            "y_test": int(y_test[i]),
+                            "parents_cfg": int(cfg[i]),
+                            "p_hat_model": float(p_hat_model[i]),
+                            "tv_model": float(tv_model[i]),
+                            "p_hat_naive": float(p_hat_naive[i]),
+                            "tv_naive": float(tv_naive[i]),
+                            "p_hat_bayes": float(p_hat_bayes[i]),
+                            "tv_bayes": float(tv_bayes[i]),
+                        }
+                        if union_parent_idx is not None:
+                            row["p_hat_union_bayes"] = float(p_hat_union[i])
+                            row["tv_union_bayes"] = float(tv_union[i])
+                        writer.writerow(row)
 
                 episode_offset += B
                 remaining -= B
