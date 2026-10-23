@@ -5,12 +5,12 @@
 #SBATCH --nodes=1
 #SBATCH --output=/projects/p32626/JASACODE/slurm_log/slurm_mixed3_eval_%A_%a.out
 #SBATCH --error=/projects/p32626/JASACODE/slurm_log/slurm_mixed3_eval_%A_%a.err
-#SBATCH --time=01:00:00
+#SBATCH --time=00:20:00
 #SBATCH --partition=gengpu
-#SBATCH --gres=gpu:h100:1
+#SBATCH --gres=gpu:1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
 #SBATCH --mail-type=ALL
 #SBATCH --mail-user=b0976960890@gmail.com
 

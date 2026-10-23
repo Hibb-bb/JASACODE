@@ -7,8 +7,8 @@
 #SBATCH --time=00:20:00
 #SBATCH --partition=short
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
 #SBATCH --mail-type=ALL
 #SBATCH --mail-user=b0976960890@gmail.com
 
