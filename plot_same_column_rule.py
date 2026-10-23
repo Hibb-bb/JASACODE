@@ -2,14 +2,18 @@
 """
 Per-column view of the mixed tree/chain/general results.
 
-For each selected column (node position), one panel shows the TV distance at a
-fixed number of examples for each of the three graphs: Transformer, Naive and
-Bayes. Under each graph, the x label lists that graph's parents at the column;
-a graph that uses a parent no other graph uses at that column is marked.
+Each panel is one node position. Bars compare:
+  Bayes          — MLE on that graph's true parents
+  Shared-parent  — MLE on parents used by at least two of the three graphs
+  Union-parent   — MLE on the union of parents across the three graphs
+  Transformer
+  Naive          — MLE on all preceding nodes
 
-Input: union_summary_per_node_{N}nodes.csv from summarize_union_eval.py.
+The shared-parent set is the hypothesized fixed rule: one parent set per
+column, built from the training mix, not from the test graph.
 """
 import argparse
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +28,13 @@ from data import (
     get_mixed_graph_structures_5node,
     get_mixed_graph_structures_10node,
     get_structure_names,
+    init_graph_params_uniform,
+)
+from data.multigraph_sampler import sample_many_graphs
+from utils.evaluate import (
+    _compute_parent_cfg,
+    _mle_given_parent_set,
+    _tv_abs_binary_safe,
 )
 
 
@@ -33,23 +44,56 @@ STRUCTURE_FNS = {
     10: get_mixed_graph_structures_10node,
 }
 METHODS = [
-    ("tv_bayes", "Bayes (knows the graph)", "tab:green"),
+    ("tv_bayes", "Bayes (true parents)", "tab:green"),
+    ("tv_shared", "Shared-parent MLE", "tab:purple"),
+    ("tv_union_bayes", "Union-parent MLE", "tab:red"),
     ("tv_model", "Transformer", "tab:blue"),
-    ("tv_naive", "Naive (no graph)", "tab:orange"),
+    ("tv_naive", "Naive (all earlier)", "tab:orange"),
 ]
 
 
 def get_args():
     p = argparse.ArgumentParser(
-        description="Per-column TV bars for each training graph",
+        description="Per-column TV bars including shared-parent and union-parent MLE",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--per-node-csv", required=True)
     p.add_argument("--num-nodes", type=int, required=True, choices=sorted(STRUCTURE_FNS))
     p.add_argument("--context-len", type=int, default=500)
     p.add_argument("--columns", type=int, nargs="+", default=[4, 5, 6])
+    p.add_argument("--num-episodes", type=int, default=5000)
+    p.add_argument("--seed", type=int, default=123)
     p.add_argument("--output", required=True)
     return p.parse_args()
+
+
+def majority_parents(parents_by_graph, col):
+    """Parents that appear in at least two graphs at this column."""
+    counts = Counter()
+    for own in parents_by_graph.values():
+        counts.update(own[col])
+    return sorted(p for p, n in counts.items() if n >= 2)
+
+
+def shared_parent_tv(template, shared_idx, col, context_len, num_episodes, seed):
+    """Mean TV of MLE that conditions on shared_idx, against the true CPT."""
+    rng = np.random.default_rng(seed)
+    p1_list = init_graph_params_uniform(template, num_graphs=num_episodes, seed=seed)
+    L = context_len + 1
+    graph_ids = np.arange(num_episodes, dtype=np.int64)
+    X_full = sample_many_graphs(
+        template=template,
+        p1_list=p1_list,
+        graph_ids=graph_ids,
+        num_examples=L,
+        rng=rng,
+    )
+    cfg = _compute_parent_cfg(X_full[:, L - 1, :], template.parent_idx[col])
+    p_true = p1_list[col][graph_ids, cfg].astype(np.float64)
+    p_hat, tot = _mle_given_parent_set(X_full, np.asarray(shared_idx, dtype=np.int64), col)
+    tv = _tv_abs_binary_safe(p_hat, p_true)
+    tv = np.where(tot == 0, 1.0, tv)
+    return float(tv.mean())
 
 
 def main():
@@ -59,22 +103,46 @@ def main():
                  for bn in STRUCTURE_FNS[args.num_nodes](seed=42)]
     parents = {name: [tpl.parent_idx[t].tolist() for t in range(args.num_nodes)]
                for name, tpl in zip(names, templates)}
+    tpl_by_name = dict(zip(names, templates))
 
     df = pd.read_csv(args.per_node_csv)
-    df = df[df["context_len"] == args.context_len]
+    df = df[df["context_len"] == args.context_len].copy()
+
+    shared_by_col = {col: majority_parents(parents, col) for col in args.columns}
+    print("Shared-parent rule (parents in at least 2 graphs):")
+    for col, shared in shared_by_col.items():
+        print(f"  node {col}: {shared}")
+
+    df["tv_shared_mean"] = np.nan
+    df["tv_shared_std"] = 0.0
+    for col in args.columns:
+        shared = shared_by_col[col]
+        for name in names:
+            tv = shared_parent_tv(
+                tpl_by_name[name], shared, col,
+                args.context_len, args.num_episodes, args.seed,
+            )
+            mask = (df["structure"] == name) & (df["target_index"] == col)
+            df.loc[mask, "tv_shared_mean"] = tv
+            print(f"  {name} node {col}: shared-parent TV = {tv:.4f}")
 
     plt.rcParams.update({"font.size": 13})
-    fig, axes = plt.subplots(1, len(args.columns), figsize=(5.2 * len(args.columns), 5.4),
-                             sharey=True)
+    fig, axes = plt.subplots(
+        1, len(args.columns),
+        figsize=(6.0 * len(args.columns), 5.8),
+        sharey=True,
+    )
     axes = np.atleast_1d(axes)
-    width = 0.26
+    n_methods = len(METHODS)
+    width = 0.14
     x = np.arange(len(names))
+    offsets = (np.arange(n_methods) - (n_methods - 1) / 2.0) * width
 
     for ax, col in zip(axes, args.columns):
         sub = df[df["target_index"] == col].set_index("structure").loc[names]
         for k, (key, label, color) in enumerate(METHODS):
             yerr = sub[f"{key}_std"].fillna(0).values if key == "tv_model" else None
-            ax.bar(x + (k - 1) * width, sub[f"{key}_mean"].values, width,
+            ax.bar(x + offsets[k], sub[f"{key}_mean"].values, width,
                    yerr=yerr, capsize=3, color=color, label=label)
 
         tick_labels, unique_flags = [], []
@@ -83,7 +151,7 @@ def main():
             others = {p for other in names if other != name for p in parents[other][col]}
             only_here = [p for p in own if p not in others]
             own_str = ", ".join(str(p) for p in own) if own else "none"
-            line = f"{name.title()}\nparents: {own_str}"
+            line = f"{name.title()}\ntrue: {own_str}"
             if only_here:
                 line += f"\nonly {name} uses {', '.join(str(p) for p in only_here)}"
             tick_labels.append(line)
@@ -93,13 +161,17 @@ def main():
         for tick, flagged in zip(ax.get_xticklabels(), unique_flags):
             if flagged:
                 tick.set_color("tab:red")
-        ax.set_title(f"Predicting node {col}")
+        shared_str = ", ".join(str(p) for p in shared_by_col[col]) or "none"
+        ax.set_title(f"Predicting node {col}\nshared-parent rule: {{{shared_str}}}")
         ax.grid(True, axis="y", alpha=0.3)
 
     axes[0].set_ylabel(f"TV distance at {args.context_len} examples (lower is better)")
-    axes[0].legend(fontsize=11, loc="upper left")
-    fig.suptitle(f"Mixed training on tree + chain + general ({args.num_nodes} nodes): "
-                 f"one rule per node position, not per graph", fontsize=15)
+    axes[0].legend(fontsize=10, loc="upper left")
+    fig.suptitle(
+        f"Mixed training on tree + chain + general ({args.num_nodes} nodes): "
+        f"one parent set per position",
+        fontsize=15,
+    )
     fig.tight_layout()
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
