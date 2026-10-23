@@ -7,8 +7,8 @@ a 2x2 figure:
   (a) Transformer — per-node lines
   (b) Bayesian Inference — per-node lines
   (c) Naive Inference — per-node lines
-  (d) Averaged across nodes — all 3 methods (plus "Bayes (union parents)" if
-      every seed's CSV has a tv_union_bayes column)
+  (d) Averaged across nodes — all 3 methods (plus "Bayes (union parents)" with
+      --show-union, if every seed's CSV has a tv_union_bayes column)
 
 Supports two evaluation modes:
   --eval-type random_dags   (default) — aggregate over random DAG eval CSVs
@@ -45,6 +45,8 @@ parser.add_argument("--seeds", type=int, nargs="+",
                     help="List of seeds to aggregate over")
 parser.add_argument("--title", type=str, default=None,
                     help="Override the figure title")
+parser.add_argument("--show-union", action="store_true",
+                    help="Add the union-of-parents Bayesian line to panel (d)")
 args = parser.parse_args()
 
 
@@ -98,7 +100,7 @@ for seed in SEEDS:
         df = pd.read_csv(csv_path)
 
     # Aggregate per (context_len, target_index) for this seed (mean over episodes/DAGs)
-    seed_cols = BASE_COLS + ([UNION_COL] if UNION_COL in df.columns else [])
+    seed_cols = BASE_COLS + ([UNION_COL] if args.show_union and UNION_COL in df.columns else [])
     seed_vals = (
         df.groupby(["context_len", "target_index"], as_index=False)[seed_cols]
         .mean()
@@ -115,7 +117,8 @@ if not rows:
     )
 
 wide_df = pd.concat(rows, ignore_index=True)
-value_cols = BASE_COLS + ([UNION_COL] if len(seeds_with_union) == len(rows) else [])
+show_union = args.show_union and len(seeds_with_union) == len(rows)
+value_cols = BASE_COLS + ([UNION_COL] if show_union else [])
 print(f"Loaded {len(rows)} seed(s) for eval_type='{args.eval_type}'")
 
 
