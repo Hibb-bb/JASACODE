@@ -43,7 +43,7 @@ OUT_DIR=${RUN_ROOT}/fixed_naive_eval/${RUN_NAME}_eval/fixed_structures
 echo "=========================================="
 echo "Mixed (tree/chain/general) re-eval: ${NUM_NODES} nodes, seed=${seed}"
 echo "Job: ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}  Node: ${SLURM_NODELIST}  Date: $(date)"
-echo "Git commit: $(git rev-parse HEAD)"
+echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 echo "Python: $(command -v python)"
 echo "Command: $(command -v python) ${PROJECT}/eval_fixed_structures.py --checkpoint ${CKPT} --output-dir ${OUT_DIR} --num-nodes ${NUM_NODES} --test-size 5000 --union-parents"
 echo "=========================================="

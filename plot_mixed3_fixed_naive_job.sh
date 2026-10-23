@@ -26,7 +26,7 @@ export TMP="$TMPDIR" TEMP="$TMPDIR" MPLCONFIGDIR="$TMPDIR/mpl"
 mkdir -p "$TMPDIR"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-echo "Git commit: $(git rev-parse HEAD)"
+echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 echo "Python: $(command -v python)"
 
 for NUM_NODES in 5 7; do
