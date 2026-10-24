@@ -57,6 +57,7 @@ class MixedGraphICLSequenceDataset(IterableDataset):
         seed: int,
         spec: MixedICLBatchSpec,
         return_full: bool = True,
+        per_worker_seed: bool = True,
     ) -> None:
         super().__init__()
         
@@ -71,6 +72,7 @@ class MixedGraphICLSequenceDataset(IterableDataset):
         self.return_full = return_full
 
         self.seed = seed
+        self.per_worker_seed = per_worker_seed
         self.rng = np.random.default_rng(seed)
 
         # Verify all structures have same number of nodes
@@ -98,7 +100,7 @@ class MixedGraphICLSequenceDataset(IterableDataset):
         # Each DataLoader worker holds a copy of this dataset; without a
         # per-worker seed every worker yields the same batch stream.
         worker = torch.utils.data.get_worker_info()
-        if worker is not None:
+        if worker is not None and self.per_worker_seed:
             self.rng = np.random.default_rng([self.seed, worker.id])
 
         B = int(self.spec.batch_graphs)

@@ -123,6 +123,11 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 
     # Output / misc
     parser.add_argument(
+        "--no-worker-seed",
+        action="store_true",
+        help="Old behavior: all DataLoader workers share one seed, so each batch repeats once per worker.",
+    )
+    parser.add_argument(
         "--skip-eval",
         action="store_true",
         help="Skip the built-in post-training evaluation and plots.",
@@ -509,6 +514,7 @@ def main():
         structure_names=structure_names,
         seed=args.seed,
         spec=spec,
+        per_worker_seed=not args.no_worker_seed,
     )
 
     train_loader = torch.utils.data.DataLoader(

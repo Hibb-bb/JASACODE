@@ -24,6 +24,8 @@ def get_args():
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--context-len", type=int, default=20)
     p.add_argument("--seed", type=int, default=1111)
+    p.add_argument("--no-worker-seed", action="store_true",
+                   help="--source mixed only: use the old shared-seed loader")
     return p.parse_args()
 
 
@@ -57,7 +59,8 @@ def build_dataset(args):
                              num_example=args.context_len, device=None, dtype=torch.long)
     return MixedGraphICLSequenceDataset(templates=templates, p1_lists=p1_lists,
                                         structure_names=get_structure_names(),
-                                        seed=args.seed, spec=spec)
+                                        seed=args.seed, spec=spec,
+                                        per_worker_seed=not args.no_worker_seed)
 
 
 def fingerprint(batch):
