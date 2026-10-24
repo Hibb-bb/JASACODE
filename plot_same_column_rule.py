@@ -50,6 +50,7 @@ METHODS = [
     ("tv_model", "Transformer", "tab:blue"),
     ("tv_naive", "Naive (all earlier)", "tab:orange"),
 ]
+SIMPLE_METHODS = ["tv_bayes", "tv_model", "tv_naive"]
 
 
 def get_args():
@@ -63,6 +64,8 @@ def get_args():
     p.add_argument("--columns", type=int, nargs="+", default=[4, 5, 6])
     p.add_argument("--num-episodes", type=int, default=5000)
     p.add_argument("--seed", type=int, default=123)
+    p.add_argument("--simple", action="store_true",
+                   help="Only Bayes, Transformer and Naive bars; skips the shared-parent simulation")
     p.add_argument("--output", required=True)
     return p.parse_args()
 
@@ -108,6 +111,7 @@ def main():
     df = pd.read_csv(args.per_node_csv)
     df = df[df["context_len"] == args.context_len].copy()
 
+    methods = [m for m in METHODS if m[0] in SIMPLE_METHODS] if args.simple else METHODS
     shared_by_col = {col: majority_parents(parents, col) for col in args.columns}
     print("Shared-parent rule (parents in at least 2 graphs):")
     for col, shared in shared_by_col.items():
@@ -115,7 +119,7 @@ def main():
 
     df["tv_shared_mean"] = np.nan
     df["tv_shared_std"] = 0.0
-    for col in args.columns:
+    for col in [] if args.simple else args.columns:
         shared = shared_by_col[col]
         for name in names:
             tv = shared_parent_tv(
@@ -133,14 +137,14 @@ def main():
         sharey=True,
     )
     axes = np.atleast_1d(axes)
-    n_methods = len(METHODS)
-    width = 0.14
+    n_methods = len(methods)
+    width = 0.7 / n_methods
     x = np.arange(len(names))
     offsets = (np.arange(n_methods) - (n_methods - 1) / 2.0) * width
 
     for ax, col in zip(axes, args.columns):
         sub = df[df["target_index"] == col].set_index("structure").loc[names]
-        for k, (key, label, color) in enumerate(METHODS):
+        for k, (key, label, color) in enumerate(methods):
             yerr = sub[f"{key}_std"].fillna(0).values if key == "tv_model" else None
             ax.bar(x + offsets[k], sub[f"{key}_mean"].values, width,
                    yerr=yerr, capsize=3, color=color, label=label)
@@ -162,7 +166,10 @@ def main():
             if flagged:
                 tick.set_color("tab:red")
         shared_str = ", ".join(str(p) for p in shared_by_col[col]) or "none"
-        ax.set_title(f"Predicting node {col}\nshared-parent rule: {{{shared_str}}}")
+        if args.simple:
+            ax.set_title(f"Predicting node {col}")
+        else:
+            ax.set_title(f"Predicting node {col}\nshared-parent rule: {{{shared_str}}}")
         ax.grid(True, axis="y", alpha=0.3)
 
     axes[0].set_ylabel(f"TV distance at {args.context_len} examples (lower is better)")
