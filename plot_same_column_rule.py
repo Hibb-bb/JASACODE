@@ -107,9 +107,6 @@ def main():
     parents = {name: [tpl.parent_idx[t].tolist() for t in range(args.num_nodes)]
                for name, tpl in zip(names, templates)}
     tpl_by_name = dict(zip(names, templates))
-    paper_labels = {name: [ord(node) - ord("A") for node in tpl.topo_nodes]
-                    for name, tpl in zip(names, templates)}
-
     df = pd.read_csv(args.per_node_csv)
     df = df[df["context_len"] == args.context_len].copy()
 
@@ -156,16 +153,10 @@ def main():
             own = parents[name][col]
             others = {p for other in names if other != name for p in parents[other][col]}
             only_here = [p for p in own if p not in others]
-            if args.simple:
-                label = paper_labels[name]
-                own_str = ", ".join(str(label[p]) for p in sorted(own, key=label.__getitem__))
-                line = (f"{name.title()}: node {label[col]}\n"
-                        f"parent{'s' if len(own) > 1 else ''}: {own_str or 'none'}")
-            else:
-                own_str = ", ".join(str(p) for p in own) if own else "none"
-                line = f"{name.title()}\ntrue: {own_str}"
-                if only_here:
-                    line += f"\nonly {name} uses {', '.join(str(p) for p in only_here)}"
+            own_str = ", ".join(str(p) for p in own) if own else "none"
+            line = f"{name.title()}\ntrue: {own_str}"
+            if only_here:
+                line += f"\nonly {name} uses {', '.join(str(p) for p in only_here)}"
             tick_labels.append(line)
             unique_flags.append(bool(only_here))
         ax.set_xticks(x)
@@ -174,7 +165,9 @@ def main():
             if flagged:
                 tick.set_color("tab:red")
         shared_str = ", ".join(str(p) for p in shared_by_col[col]) or "none"
-        if not args.simple:
+        if args.simple:
+            ax.set_title(f"Predicting node {col}")
+        else:
             ax.set_title(f"Predicting node {col}\nshared-parent rule: {{{shared_str}}}")
         ax.grid(True, axis="y", alpha=0.3)
 
