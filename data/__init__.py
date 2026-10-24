@@ -16,6 +16,7 @@ from .mixed_graphs import (
     get_mixed_graph_structures_10node,
     get_structure_names,
 )
+from .mixed_dataset import MixedICLBatchSpec, MixedGraphICLSequenceDataset
 from .random_dag import sample_random_dag
 from .random_dag_dataset import RandomDAGBatchSpec, RandomDAGICLDataset
 from .complementary_graphs import get_complementary_pair_templates, get_complementary_pair_names
@@ -43,6 +44,9 @@ __all__ = [
     "get_general_10node",
     "get_mixed_graph_structures_10node",
     "get_structure_names",
+    # Mixed fixed-structure training
+    "MixedICLBatchSpec",
+    "MixedGraphICLSequenceDataset",
     # Random DAG
     "sample_random_dag",
     "RandomDAGBatchSpec",
