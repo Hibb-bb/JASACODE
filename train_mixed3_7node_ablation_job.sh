@@ -14,12 +14,13 @@
 #SBATCH --mail-type=ALL
 #SBATCH --mail-user=b0976960890@gmail.com
 
-# Ablations of the 4-layer mixed tree/chain/general run
-# (train_mixed3_7node_L4_job.sh): same batch 64, lr 3e-4, 100k steps, 500
-# examples per sequence. Submit with --export=ALL,CONFIG=<name>,GIT_COMMIT=...
-#   L12        12 layers, per-worker data seeding (tests model depth)
-#   L4_noseed  4 layers, old shared-seed loader that repeats each batch
-#              once per worker (tests the data fix)
+# Ablations for the mixed tree/chain/general runs (lr 3e-4, 500 examples per
+# sequence). Submit with --export=ALL,CONFIG=<name>,GIT_COMMIT=...
+#   L12        12 layers, batch 16, 50k steps (the slide run's settings) with
+#              per-worker data seeding (tests the data fix at 12 layers)
+#   L4_noseed  4 layers, batch 64, 100k steps (train_mixed3_7node_L4_job.sh)
+#              with the old shared-seed loader that repeats each batch once
+#              per worker (tests the data fix at 4 layers)
 
 set -eo pipefail
 
@@ -35,11 +36,15 @@ trap 'rm -rf "$TMPDIR"' EXIT
 case "${CONFIG:-}" in
   L12)
     NUM_LAYERS=12
-    OUTPUT_DIR=runs/best/7_nodes_L12_bs64_100k_ctx500
+    BATCH_SIZE=16
+    TRAIN_STEPS=50000
+    OUTPUT_DIR=runs/best/7_nodes_L12_bs16_50k_ctx500_workerseed
     EXTRA_ARGS=()
     ;;
   L4_noseed)
     NUM_LAYERS=4
+    BATCH_SIZE=64
+    TRAIN_STEPS=100000
     OUTPUT_DIR=runs/best/7_nodes_L4_bs64_100k_ctx500_noworkerseed
     EXTRA_ARGS=(--no-worker-seed)
     ;;
@@ -59,9 +64,9 @@ CKPT=${RUN_DIR}/logs/version_0/checkpoints/best.ckpt
 EVAL_DIR=${OUTPUT_DIR}/fixed_naive_eval/${RUN_NAME}_eval/fixed_structures
 
 TRAIN_ARGS=(
-  --batch-size 64
+  --batch-size "$BATCH_SIZE"
   --context-len 500
-  --train-step 100000
+  --train-step "$TRAIN_STEPS"
   --init-lr 3e-4
   --warmup-steps 2000
   --min-lr 1e-6
