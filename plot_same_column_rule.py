@@ -174,11 +174,21 @@ def main():
 
     axes[0].set_ylabel(f"TV distance at {args.context_len} examples (lower is better)")
     axes[0].legend(fontsize=10, loc="upper left")
-    fig.suptitle(
-        f"Mixed training on tree + chain + general ({args.num_nodes} nodes): "
-        f"one parent set per position",
-        fontsize=15,
-    )
+    if args.simple:
+        fig.suptitle(
+            f"One transformer trained on a mix of tree, chain and general graphs "
+            f"({args.num_nodes} nodes), tested on each graph",
+            fontsize=15,
+        )
+        fig.text(0.5, -0.04,
+                 "Red label: this graph uses a parent that the other two graphs do not use.",
+                 ha="center", fontsize=12, color="tab:red")
+    else:
+        fig.suptitle(
+            f"Mixed training on tree + chain + general ({args.num_nodes} nodes): "
+            f"one parent set per position",
+            fontsize=15,
+        )
     fig.tight_layout()
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
