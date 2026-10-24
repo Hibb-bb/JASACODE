@@ -100,7 +100,7 @@ def graphs_figure(n, out_path):
     ax_m.set_title("(c) Each earlier node is a parent\nin exactly one graph", fontsize=13)
 
     fig.suptitle(f"The two training graphs ({n} nodes). Training mixes them 50/50; "
-                 f"the model is never told which one it sees.", fontsize=14)
+                 f"the model is never told which one it sees.", fontsize=14, y=1.04)
     fig.tight_layout()
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -115,7 +115,7 @@ def per_node_figure(df, n, ctx, out_path):
     for ax, name, title in zip(axes[:2], names, ["(a) Graph A", "(b) Graph B"]):
         sub = df[(df["structure"] == name) & (df["context_len"] == ctx)].sort_values("target_index")
         ax.axvspan(6.5, n - 0.5, color="0.92", zorder=0)
-        ax.text(n - 1.0, 0.25, "naive has\nfew examples\nper cell", ha="center", va="top",
+        ax.text(n - 1.0, 0.005, "naive has\nfew examples\nper cell", ha="center", va="bottom",
                 fontsize=10, color="0.3")
         for col, label, color in METHOD_STYLE:
             ax.plot(sub["target_index"], sub[f"{col}_mean"], marker="o", color=color, label=label)
