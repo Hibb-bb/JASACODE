@@ -70,11 +70,6 @@ def get_args():
     return p.parse_args()
 
 
-def ordinal(k):
-    suffix = "th" if 10 <= k % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(k % 10, "th")
-    return f"{k}{suffix}"
-
-
 def majority_parents(parents_by_graph, col):
     """Parents that appear in at least two graphs at this column."""
     counts = Counter()
@@ -179,23 +174,16 @@ def main():
             if flagged:
                 tick.set_color("tab:red")
         shared_str = ", ".join(str(p) for p in shared_by_col[col]) or "none"
-        if args.simple:
-            ax.set_title(f"Predicting the {ordinal(col + 1)} variable in the sequence")
-        else:
+        if not args.simple:
             ax.set_title(f"Predicting node {col}\nshared-parent rule: {{{shared_str}}}")
         ax.grid(True, axis="y", alpha=0.3)
 
     axes[0].set_ylabel(f"TV distance at {args.context_len} examples (lower is better)")
     axes[0].legend(fontsize=10, loc="upper left")
     if args.simple:
-        fig.suptitle(
-            f"One transformer trained on a mix of tree, chain and general graphs "
-            f"({args.num_nodes} nodes), tested on each graph",
-            fontsize=15,
-        )
-        fig.text(0.5, -0.04,
-                 "Node numbers follow the paper's graph figure. Red label: this graph's parent "
-                 "sits at a sequence position that the other two graphs do not use as a parent here.",
+        fig.suptitle(f"Transformer trained on mixed tree, chain and general graphs "
+                     f"({args.num_nodes} nodes)", fontsize=15)
+        fig.text(0.5, -0.03, "Red: parent not shared with the other two graphs",
                  ha="center", fontsize=12, color="tab:red")
     else:
         fig.suptitle(
