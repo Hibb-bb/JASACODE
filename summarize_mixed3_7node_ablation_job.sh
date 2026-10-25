@@ -29,8 +29,9 @@ trap 'rm -rf "$TMPDIR"' EXIT
 case "${CONFIG:-}" in
   L12)       EVAL_ROOT=runs/best/7_nodes_L12_bs16_50k_ctx500_workerseed/fixed_naive_eval ;;
   L4_noseed) EVAL_ROOT=runs/best/7_nodes_L4_bs64_100k_ctx500_noworkerseed/fixed_naive_eval ;;
+  L12_bs64)  EVAL_ROOT=runs/best/7_nodes_L12_bs64_100k_ctx500/fixed_naive_eval ;;
   *)
-    echo "Unknown CONFIG '${CONFIG:-}' (expected L12 or L4_noseed)" >&2
+    echo "Unknown CONFIG '${CONFIG:-}' (expected L12, L4_noseed or L12_bs64)" >&2
     exit 1
     ;;
 esac

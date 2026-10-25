@@ -21,6 +21,9 @@
 #   L4_noseed  4 layers, batch 64, 100k steps (train_mixed3_7node_L4_job.sh)
 #              with the old shared-seed loader that repeats each batch once
 #              per worker (tests the data fix at 4 layers)
+#   L12_bs64   12 layers, batch 64, 100k steps (the L4 settings at 12 layers),
+#              per-worker seeding, held-out validation every 1000 steps
+#              (needs ~10h: submit with --time=10:00:00)
 
 set -eo pipefail
 
@@ -48,8 +51,15 @@ case "${CONFIG:-}" in
     OUTPUT_DIR=runs/best/7_nodes_L4_bs64_100k_ctx500_noworkerseed
     EXTRA_ARGS=(--no-worker-seed)
     ;;
+  L12_bs64)
+    NUM_LAYERS=12
+    BATCH_SIZE=64
+    TRAIN_STEPS=100000
+    OUTPUT_DIR=runs/best/7_nodes_L12_bs64_100k_ctx500
+    EXTRA_ARGS=(--val-batches 48 --val-every 1000)
+    ;;
   *)
-    echo "Unknown CONFIG '${CONFIG:-}' (expected L12 or L4_noseed)" >&2
+    echo "Unknown CONFIG '${CONFIG:-}' (expected L12, L4_noseed or L12_bs64)" >&2
     exit 1
     ;;
 esac
