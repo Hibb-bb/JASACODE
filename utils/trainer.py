@@ -69,6 +69,19 @@ class ICLLightningModule(pl.LightningModule):
         self.log("train/tv", tv, prog_bar=True, on_step=True, on_epoch=True)  # TV distance metric
         return loss
 
+    def validation_step(self, batch, batch_idx: int):
+        p_hat = torch.sigmoid(self(batch["x"]))
+        y = batch["y"].float()
+        n = int(y.shape[0])
+        if self.loss_type == "mse":
+            loss = F.mse_loss(p_hat, y)
+        else:
+            loss = F.l1_loss(p_hat, y)
+        self.log("val/loss", loss, on_step=False, on_epoch=True, batch_size=n)
+        if "p_true" in batch:
+            tv_true = torch.abs(p_hat - batch["p_true"].float()).mean()
+            self.log("val/tv_true", tv_true, on_step=False, on_epoch=True, batch_size=n)
+
     def configure_optimizers(self):
         opt = torch.optim.AdamW(self.parameters(), lr=self.init_lr, weight_decay=self.weight_decay)
         

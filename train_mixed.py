@@ -7,6 +7,7 @@ All structures use 7 nodes to maintain consistent input dimensions.
 from __future__ import annotations
 
 import argparse
+import itertools
 from typing import Optional
 import os
 
@@ -31,6 +32,7 @@ from data import (
     MixedGraphICLSequenceDataset,
 )
 from utils import ICLLightningModule, evaluate_tv_over_context_with_baselines, EvalSpec
+from utils.evaluate import _compute_parent_cfg
 
 
 def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -121,6 +123,15 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--n-embd", type=int, default=256, help="Hidden dimension.")
     parser.add_argument("--n-head", type=int, default=8, help="Attention heads per layer.")
 
+    # Validation
+    parser.add_argument(
+        "--val-batches",
+        type=int,
+        default=0,
+        help="Fixed held-out batches (new CPTs) for validation; 0 disables validation.",
+    )
+    parser.add_argument("--val-every", type=int, default=1000, help="Validate every N training steps.")
+
     # Output / misc
     parser.add_argument(
         "--no-worker-seed",
@@ -153,6 +164,35 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 
     args = parser.parse_args(argv)
     return args
+
+
+def build_val_batches(args, templates, structure_names, spec):
+    """Fixed validation batches from held-out CPTs, with the true P(X_t=1 | parents) attached."""
+    p1_lists_val = [
+        init_graph_params_uniform(template, num_graphs=args.test_size, seed=args.seed + 5000 + i)
+        for i, template in enumerate(templates)
+    ]
+    val_ds = MixedGraphICLSequenceDataset(
+        templates=templates,
+        p1_lists=p1_lists_val,
+        structure_names=structure_names,
+        seed=args.seed + 5000,
+        spec=spec,
+    )
+    batches = []
+    for batch in itertools.islice(iter(val_ds), args.val_batches):
+        t = int(batch["target_index"])
+        test_rows = batch["full"].numpy()[:, -1, :]
+        structure_ids = batch["structure_id"].numpy()
+        graph_ids = batch["graph_id"].numpy()
+        p_true = np.empty(len(structure_ids), dtype=np.float32)
+        for s, template in enumerate(templates):
+            rows = structure_ids == s
+            cfg = _compute_parent_cfg(test_rows[rows], template.parent_idx[t])
+            p_true[rows] = p1_lists_val[s][t][graph_ids[rows], cfg]
+        batch["p_true"] = torch.as_tensor(p_true)
+        batches.append(batch)
+    return batches
 
 
 def evaluate_on_structures(args, model, templates, structure_names, run_dir):
@@ -569,6 +609,17 @@ def main():
         filename="best",
     )
 
+    val_loader = None
+    val_kwargs = {}
+    if args.val_batches > 0:
+        print(f"Building {args.val_batches} validation batches from held-out CPTs...")
+        val_loader = torch.utils.data.DataLoader(
+            build_val_batches(args, templates, structure_names, spec),
+            batch_size=None,
+            num_workers=0,
+        )
+        val_kwargs = {"val_check_interval": args.val_every, "check_val_every_n_epoch": None}
+
     print("Creating trainer...")
     torch.set_float32_matmul_precision('high')
 
@@ -582,6 +633,7 @@ def main():
         enable_checkpointing=True,
         default_root_dir=run_dir,
         gradient_clip_val=1.0,
+        **val_kwargs,
     )
 
     print("Training on mixed structures...")
@@ -596,9 +648,10 @@ def main():
     # Resume from checkpoint if specified
     if args.resume_from:
         print(f"\n⚡ Resuming training from checkpoint: {args.resume_from}")
-        trainer.fit(lit, train_dataloaders=train_loader, ckpt_path=args.resume_from)
+        trainer.fit(lit, train_dataloaders=train_loader, val_dataloaders=val_loader,
+                    ckpt_path=args.resume_from)
     else:
-        trainer.fit(lit, train_dataloaders=train_loader)
+        trainer.fit(lit, train_dataloaders=train_loader, val_dataloaders=val_loader)
     
     print("\n" + "=" * 70)
     print("TRAINING COMPLETE!")
