@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Compare random-DAG-trained runs on the fixed tree/chain/general evaluation.
+Compare trained runs on the fixed tree/chain/general evaluation.
 
-Each --run LABEL DIR points to a directory with rdag_seed{seed}_{run_suffix}_eval/fixed_structures
-(e.g. the paper run and selected HPO configs). Per structure, TV is averaged over episodes per
+Each --run LABEL DIR points to a directory with
+{run_prefix}_seed{seed}_{run_suffix}_eval/fixed_structures (e.g. the paper random-DAG run and
+selected HPO configs, or a mixed-graph config's fixed_naive_eval directory). Per structure, TV is averaged over episodes per
 (seed, context_len, node), then mean +- std over seeds. Naive and Bayes come from the first run.
 
 Outputs in --output-dir (with optional --tag suffix):
@@ -22,14 +23,19 @@ import pandas as pd
 STRUCTURES = ["tree", "chain", "general"]
 TV_COLS = ["tv_model", "tv_naive", "tv_bayes"]
 COLORS = ["#7f7f7f", "#1f77b4", "#d62728", "#ff9896", "#aec7e8", "#9467bd"]
-# Naive and Bayes keep C1/C2 as in the union_zoom plot; runs avoid those two colors.
-ZOOM_RUN_COLORS = ["C7", "C0", "C3", "C6", "C4", "C5"]
+# Naive, Bayes and union Bayes keep C1/C2/C3 as in the union_zoom plot; runs avoid those colors.
+ZOOM_RUN_COLORS = ["C7", "C0", "C4", "C6", "C5", "C8"]
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--run", nargs=2, action="append", metavar=("LABEL", "DIR"), required=True)
+    p.add_argument("--run-prefix", type=str, default="rdag",
+                   help="Run name prefix: rdag (random-DAG runs) or mixed (mixed-graph runs).")
     p.add_argument("--run-suffix", type=str, default="7nodes_p=0.7to1.0_ctx500")
+    p.add_argument("--show-union", action="store_true",
+                   help="Also plot the union-of-parents Bayes baseline (evals with --union-parents).")
+    p.add_argument("--title", type=str, default=None, help="Zoom figure title.")
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333])
     p.add_argument("--num-nodes", type=int, default=7)
     p.add_argument("--context-len", type=int, default=500)
@@ -42,8 +48,8 @@ def parse_args():
 def load(run_dir, structure, args):
     frames = []
     for seed in args.seeds:
-        path = (Path(run_dir) / f"rdag_seed{seed}_{args.run_suffix}_eval" / "fixed_structures"
-                / f"eval_tv_{structure}.csv")
+        path = (Path(run_dir) / f"{args.run_prefix}_seed{seed}_{args.run_suffix}_eval"
+                / "fixed_structures" / f"eval_tv_{structure}.csv")
         if not path.exists():
             continue
         df = pd.read_csv(path, usecols=["context_len", "target_index"] + TV_COLS)
@@ -63,6 +69,8 @@ def summarize(per_seed, by):
 
 def main():
     args = parse_args()
+    if args.show_union:
+        TV_COLS.append("tv_union_bayes")
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -94,12 +102,15 @@ def main():
                     capsize=3, color="C1", label="Naive")
         ax.errorbar(d["context_len"], d["tv_bayes_mean"], yerr=d["tv_bayes_std"], marker="o",
                     capsize=3, color="C2", label="Bayes")
+        if args.show_union:
+            ax.errorbar(d["context_len"], d["tv_union_bayes_mean"], yerr=d["tv_union_bayes_std"],
+                        marker="o", capsize=3, color="C3", label="Bayes (union parents)")
         ax.set_title(s.title())
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
     axes[0].set_ylabel("TV Distance (avg over nodes)")
     axes[0].legend(fontsize=11)
-    fig.suptitle(f"Random DAG ({args.num_nodes} Nodes), {args.zoom_min}+ examples")
+    fig.suptitle(args.title or f"Random DAG ({args.num_nodes} Nodes), {args.zoom_min}+ examples")
     fig.tight_layout()
     zoom_path = out_dir / f"compare_zoom_{args.num_nodes}nodes{args.tag}.png"
     fig.savefig(zoom_path, dpi=300, bbox_inches="tight")
