@@ -6,9 +6,9 @@ Each --run LABEL DIR points to a directory with rdag_seed{seed}_{run_suffix}_eva
 (e.g. the paper run and selected HPO configs). Per structure, TV is averaged over episodes per
 (seed, context_len, node), then mean +- std over seeds. Naive and Bayes come from the first run.
 
-Outputs in --output-dir:
-  compare_zoom_7nodes.png      node-averaged TV vs number of examples (>= --zoom-min)
-  compare_per_node_7nodes.png  per-node TV at --context-len
+Outputs in --output-dir (with optional --tag suffix):
+  compare_zoom_7nodes{tag}.png      node-averaged TV vs number of examples (>= --zoom-min)
+  compare_per_node_7nodes{tag}.png  per-node TV at --context-len
 """
 import argparse
 from pathlib import Path
@@ -22,6 +22,8 @@ import pandas as pd
 STRUCTURES = ["tree", "chain", "general"]
 TV_COLS = ["tv_model", "tv_naive", "tv_bayes"]
 COLORS = ["#7f7f7f", "#1f77b4", "#d62728", "#ff9896", "#aec7e8", "#9467bd"]
+# Naive and Bayes keep C1/C2 as in the union_zoom plot; runs avoid those two colors.
+ZOOM_RUN_COLORS = ["C7", "C0", "C3", "C6", "C4", "C5"]
 
 
 def parse_args():
@@ -33,6 +35,7 @@ def parse_args():
     p.add_argument("--context-len", type=int, default=500)
     p.add_argument("--zoom-min", type=int, default=50)
     p.add_argument("--output-dir", type=str, required=True)
+    p.add_argument("--tag", type=str, default="", help="Suffix for the output file names.")
     return p.parse_args()
 
 
@@ -76,34 +79,34 @@ def main():
     labels = [label for label, _ in args.run]
     ref = labels[0]
 
-    plt.rcParams.update({"font.size": 13})
-
-    # Zoomed node-averaged curves
-    fig, axes = plt.subplots(1, 3, figsize=(18, 5.2), sharey=True)
+    # Zoomed node-averaged curves, same style as summarize_union_eval.py's union_zoom plot
+    plt.rcParams.update({"font.size": 14})
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5))
     for ax, s in zip(axes, STRUCTURES):
         for i, label in enumerate(labels):
             d = data[(label, s)]["avg"]
             d = d[d["context_len"] >= args.zoom_min]
             ax.errorbar(d["context_len"], d["tv_model_mean"], yerr=d["tv_model_std"], marker="o",
-                        capsize=3, color=COLORS[i % len(COLORS)],
-                        label=f"{label} ({data[(label, s)]['n_seeds']} seeds)")
+                        capsize=3, color=ZOOM_RUN_COLORS[i % len(ZOOM_RUN_COLORS)], label=label)
         d = data[(ref, s)]["avg"]
         d = d[d["context_len"] >= args.zoom_min]
-        ax.plot(d["context_len"], d["tv_naive_mean"], "k:", marker="s", label="Naive")
-        ax.plot(d["context_len"], d["tv_bayes_mean"], "k--", marker="^", label="Bayes (true graph)")
+        ax.errorbar(d["context_len"], d["tv_naive_mean"], yerr=d["tv_naive_std"], marker="o",
+                    capsize=3, color="C1", label="Naive")
+        ax.errorbar(d["context_len"], d["tv_bayes_mean"], yerr=d["tv_bayes_std"], marker="o",
+                    capsize=3, color="C2", label="Bayes")
         ax.set_title(s.title())
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
     axes[0].set_ylabel("TV Distance (avg over nodes)")
-    axes[-1].legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.02, 1.0))
-    fig.suptitle(f"Random-DAG training ({args.num_nodes} nodes), evaluated on fixed graphs, "
-                 f"{args.zoom_min}+ examples")
+    axes[0].legend(fontsize=11)
+    fig.suptitle(f"Random DAG ({args.num_nodes} Nodes), {args.zoom_min}+ examples")
     fig.tight_layout()
-    zoom_path = out_dir / f"compare_zoom_{args.num_nodes}nodes.png"
-    fig.savefig(zoom_path, dpi=200, bbox_inches="tight")
+    zoom_path = out_dir / f"compare_zoom_{args.num_nodes}nodes{args.tag}.png"
+    fig.savefig(zoom_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     # Per-node bars at context_len
+    plt.rcParams.update({"font.size": 13})
     fig, axes = plt.subplots(1, 3, figsize=(20, 5.2), sharey=True)
     nodes = np.arange(args.num_nodes)
     width = 0.8 / len(labels)
@@ -129,7 +132,7 @@ def main():
     axes[-1].legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.02, 1.0))
     fig.suptitle(f"Per-node TV at {args.context_len} examples (mean ± std over seeds)")
     fig.tight_layout()
-    node_path = out_dir / f"compare_per_node_{args.num_nodes}nodes.png"
+    node_path = out_dir / f"compare_per_node_{args.num_nodes}nodes{args.tag}.png"
     fig.savefig(node_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
 
