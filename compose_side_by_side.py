@@ -4,9 +4,7 @@ import argparse
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.image as mpimg
-import matplotlib.pyplot as plt
+from PIL import Image, ImageDraw, ImageFont
 
 
 def parse_args():
@@ -16,26 +14,35 @@ def parse_args():
     p.add_argument("--left-title", required=True)
     p.add_argument("--right-title", required=True)
     p.add_argument("--output", required=True)
-    p.add_argument("--dpi", type=int, default=200)
+    p.add_argument("--height", type=int, default=1200, help="Height of each figure in pixels.")
     return p.parse_args()
+
+
+def load(path, height):
+    img = Image.open(path).convert("RGB")
+    width = round(img.width * height / img.height)
+    return img.resize((width, height), Image.LANCZOS)
 
 
 def main():
     args = parse_args()
-    left, right = mpimg.imread(args.left), mpimg.imread(args.right)
-    h = max(left.shape[0], right.shape[0])
-    w = left.shape[1] + right.shape[1]
-    fig, axes = plt.subplots(1, 2, figsize=(w / args.dpi, h / args.dpi * 1.08), dpi=args.dpi,
-                             gridspec_kw={"width_ratios": [left.shape[1], right.shape[1]]})
-    for ax, img, title in zip(axes, (left, right), (args.left_title, args.right_title)):
-        ax.imshow(img)
-        ax.set_title(title, fontsize=11, fontweight="bold", color="#b00000")
-        ax.axis("off")
-    fig.tight_layout(pad=0.3)
+    left, right = load(args.left, args.height), load(args.right, args.height)
+    font_path = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans-Bold.ttf"
+    font = ImageFont.truetype(str(font_path), size=max(12, args.height // 32))
+    gap, header = args.height // 30, args.height // 14
+
+    canvas = Image.new("RGB", (left.width + gap + right.width, header + args.height), "white")
+    canvas.paste(left, (0, header))
+    canvas.paste(right, (left.width + gap, header))
+    draw = ImageDraw.Draw(canvas)
+    for x0, width, title in ((0, left.width, args.left_title),
+                             (left.width + gap, right.width, args.right_title)):
+        text_w = draw.textlength(title, font=font)
+        draw.text((x0 + (width - text_w) / 2, header * 0.2), title, fill=(176, 0, 0), font=font)
+
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=args.dpi)
-    plt.close(fig)
+    canvas.save(out)
     print(f"Saved: {out}")
 
 
