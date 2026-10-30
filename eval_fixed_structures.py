@@ -55,7 +55,10 @@ def main():
     print(f"Loading checkpoint: {args.checkpoint}")
     lit = ICLLightningModule.load_from_checkpoint(args.checkpoint, map_location=device)
     model = lit.model.to(device).eval()
-    print(f"  layers={lit.hparams.n_layer}  embd={lit.hparams.n_embd}  heads={lit.hparams.n_head}")
+    mask_value = int(lit.hparams.get("mask_value", 0))
+    print(f"  arch={lit.hparams.get('arch', 'gpt2')}  loss={lit.hparams.get('loss_type', 'l1')}  "
+          f"layers={lit.hparams.n_layer}  embd={lit.hparams.n_embd}  heads={lit.hparams.n_head}  "
+          f"mask={mask_value}")
 
     if args.num_nodes == 5:
         structures = get_mixed_graph_structures_5node(seed=42)
@@ -96,6 +99,7 @@ def main():
             output_csv=output_csv,
             device=device,
             infer_batch_size=args.batch_size,
+            mask_value=mask_value,
         )
 
         evaluate_tv_over_context_with_baselines(

@@ -23,6 +23,7 @@ class MixedICLBatchSpec:
     num_example: Optional[int] = None               # number of context examples (L-1). If None, use min/max.
     min_context_len: Optional[int] = None          # minimum context length (for dynamic sampling)
     max_context_len: Optional[int] = None          # maximum context length (for dynamic sampling)
+    mask_value: int = 0                            # fill value for hidden entries (-1 for the theory model)
     dtype: torch.dtype = torch.long
     device: Optional[torch.device] = None
 
@@ -42,7 +43,8 @@ class MixedGraphICLSequenceDataset(IterableDataset):
 
     Output:
       batch["x"]: (B, L, N+1) masked, last dim is target index
-      batch["y"]: (B, L, N)   unmasked ground truth node values
+      batch["y"]: (B,)        parent-count MLE of P(X_t=1 | parents) from the context
+      batch["y_obs"]: (B,)    realized value of the target node at the test row
       batch["graph_id"]: (B,) global graph ids across all structures
       batch["structure_id"]: (B,) which structure each sample comes from
       batch["topo_nodes"]: list[str] node names in column order (same for all structures)
@@ -168,14 +170,15 @@ class MixedGraphICLSequenceDataset(IterableDataset):
                 )
 
                 # Masked copy
-                X_mask = X_full.copy()
+                mv = int(self.spec.mask_value)
+                X_mask = X_full.astype(np.int64, copy=True)
                 
                 # Context rows: mask strictly future nodes (t+1:)
                 if t + 1 < N:
-                    X_mask[:, : L - 1, t + 1 :] = 0
+                    X_mask[:, : L - 1, t + 1 :] = mv
 
                 # Test row: mask target and future (t:)
-                X_mask[:, L - 1, t:] = 0
+                X_mask[:, L - 1, t:] = mv
 
                 # Compute Bayesian CPT estimate from context (matches single-graph approach)
                 m = L - 1  # number of context examples
@@ -250,6 +253,8 @@ class MixedGraphICLSequenceDataset(IterableDataset):
             batch: Dict[str, Any] = {
                 "x": torch.as_tensor(X_out, dtype=dtype, device=device),  # (B, L, N+1)
                 "y": torch.as_tensor(y_combined, dtype=torch.float32, device=device),  # (B,) - now probabilities
+                "y_obs": torch.as_tensor(X_full_combined[:, L - 1, t].astype(np.float32),
+                                         device=device),  # (B,) realized target value at the test row
                 "graph_id": torch.as_tensor(graph_id_combined, dtype=torch.long, device=device),  # (B,)
                 "structure_id": torch.as_tensor(structure_id_combined, dtype=torch.long, device=device),  # (B,)
                 "topo_nodes": self.topo_nodes,
