@@ -6,7 +6,7 @@ import torch.nn.functional as F
 import pytorch_lightning as pl
 from torch.optim.lr_scheduler import SequentialLR, LinearLR, CosineAnnealingLR
 
-from model import NonCausalGPT2BinaryHead
+from model import build_binary_model
 
 
 class ICLLightningModule(pl.LightningModule):
@@ -18,13 +18,14 @@ class ICLLightningModule(pl.LightningModule):
         max_steps: int = 100_000,
         warmup_steps: int = 1000,
         min_lr: float = 0.0,
-        loss_type: str = "l1",  # "l1" (TV/MAE) or "mse" (L2)
+        loss_type: str = "l1",  # "l1" (TV/MAE), "mse" (L2), or "ce" (BCE on the realized y_obs)
+        arch: str = "gpt2",     # "gpt2" (NonCausalGPT2BinaryHead) or "theory" (Theorem 4.1)
         **model_kwargs,
     ) -> None:
         super().__init__()
         self.save_hyperparameters()
 
-        self.model = NonCausalGPT2BinaryHead(input_dim=input_dim, **model_kwargs)
+        self.model = build_binary_model(arch, input_dim=input_dim, **model_kwargs)
         self.init_lr = init_lr
         self.weight_decay = weight_decay
         self.max_steps = max_steps
@@ -50,6 +51,8 @@ class ICLLightningModule(pl.LightningModule):
         elif self.loss_type == "mse":
             # MSE loss (L2)
             loss = F.mse_loss(p_hat, y.float())
+        elif self.loss_type == "ce":
+            loss = F.binary_cross_entropy_with_logits(logits, batch["y_obs"].float())
         else:
             raise ValueError(f"Unknown loss_type: {self.loss_type}")
 
@@ -70,11 +73,14 @@ class ICLLightningModule(pl.LightningModule):
         return loss
 
     def validation_step(self, batch, batch_idx: int):
-        p_hat = torch.sigmoid(self(batch["x"]))
+        logits = self(batch["x"])
+        p_hat = torch.sigmoid(logits)
         y = batch["y"].float()
         n = int(y.shape[0])
         if self.loss_type == "mse":
             loss = F.mse_loss(p_hat, y)
+        elif self.loss_type == "ce":
+            loss = F.binary_cross_entropy_with_logits(logits, batch["y_obs"].float())
         else:
             loss = F.l1_loss(p_hat, y)
         self.log("val/loss", loss, on_step=False, on_epoch=True, batch_size=n)

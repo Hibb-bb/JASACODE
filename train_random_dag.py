@@ -12,6 +12,8 @@ those two graphs.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import itertools
 from typing import Optional
 import os
 
@@ -80,6 +82,25 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--min-lr", type=float, default=0.0,
                         help="Minimum learning rate for cosine decay.")
 
+    # Model / loss (None -> per-arch default: gpt2 12L/8H/256/0.1/mask 0, theory 2L/1H/(2N+1)*2/0/mask -1)
+    parser.add_argument("--arch", type=str, default="gpt2", choices=["gpt2", "theory"],
+                        help="gpt2: NonCausalGPT2BinaryHead. theory: Theorem 4.1 construction.")
+    parser.add_argument("--num-layers", type=int, default=None)
+    parser.add_argument("--n-head", type=int, default=None)
+    parser.add_argument("--n-embd", type=int, default=None)
+    parser.add_argument("--dropout", type=float, default=None)
+    parser.add_argument("--mask-value", type=int, default=None,
+                        help="Fill value for hidden entries; the theory model needs a negative value.")
+    parser.add_argument("--loss", type=str, default="tv", choices=["tv", "ce"],
+                        help="tv: L1 to the parent-count MLE label. ce: BCE on the realized target value.")
+
+    # Validation (held-out random DAGs, same for every run)
+    parser.add_argument("--val-batches", type=int, default=0,
+                        help="Number of fixed validation batches (0 disables validation).")
+    parser.add_argument("--val-batch-size", type=int, default=64)
+    parser.add_argument("--val-every", type=int, default=1000)
+    parser.add_argument("--val-seed", type=int, default=424242)
+
     # Evaluation
     parser.add_argument("--test-size", type=int, default=5000,
                         help="Number of test graph instances per fixed structure.")
@@ -95,7 +116,28 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
                         help="Path to checkpoint to resume training from.")
 
     args = parser.parse_args(argv)
+
+    is_theory = args.arch == "theory"
+    if args.num_layers is None:
+        args.num_layers = 2 if is_theory else 12
+    if args.n_head is None:
+        args.n_head = 1 if is_theory else 8
+    if args.n_embd is None:
+        args.n_embd = (2 * args.num_nodes + 1) * 2 if is_theory else 256
+    if args.dropout is None:
+        args.dropout = 0.0 if is_theory else 0.1
+    if args.mask_value is None:
+        args.mask_value = -1 if is_theory else 0
+    if is_theory and args.mask_value >= 0:
+        parser.error("--arch theory requires a negative --mask-value")
     return args
+
+
+def build_val_batches(args, spec):
+    """Fixed validation batches from held-out random DAGs (seeded independently of --seed)."""
+    val_spec = dataclasses.replace(spec, batch_graphs=args.val_batch_size)
+    val_ds = RandomDAGICLDataset(seed=args.val_seed, spec=val_spec, return_full=False)
+    return list(itertools.islice(iter(val_ds), args.val_batches))
 
 
 # ====================================================================== #
@@ -148,6 +190,7 @@ def evaluate_on_fixed_structures(args, model, run_dir, named_templates=None):
             output_csv=output_csv,
             device="cuda" if torch.cuda.is_available() else "cpu",
             infer_batch_size=512,
+            mask_value=args.mask_value,
         )
         evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec)
         print(f"  -> {output_csv}")
@@ -196,6 +239,7 @@ def evaluate_on_random_dags(args, model, run_dir):
             output_csv=output_csv,
             device="cuda" if torch.cuda.is_available() else "cpu",
             infer_batch_size=512,
+            mask_value=args.mask_value,
         )
         evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec)
         print(f"  -> {output_csv}")
@@ -245,6 +289,7 @@ def main():
             edge_prob_max=None if args.edge_prob is not None else args.edge_prob_max,
             num_example=args.context_len,
             ensure_connected=ensure_connected,
+            mask_value=args.mask_value,
             dtype=torch.long,
             device=None,
         )
@@ -262,6 +307,7 @@ def main():
             min_context_len=args.min_context_len,
             max_context_len=args.max_context_len,
             ensure_connected=ensure_connected,
+            mask_value=args.mask_value,
             dtype=torch.long,
             device=None,
         )
@@ -296,11 +342,12 @@ def main():
         max_steps=args.train_step,
         warmup_steps=args.warmup_steps,
         min_lr=args.min_lr,
-        loss_type="l1",
-        n_embd=256,
-        n_layer=12,
-        n_head=8,
-        dropout=0.1,
+        loss_type="l1" if args.loss == "tv" else "ce",
+        arch=args.arch,
+        n_embd=args.n_embd,
+        n_layer=args.num_layers,
+        n_head=args.n_head,
+        dropout=args.dropout,
         max_seq_len=max_seq_len,
         disable_causal=True,
     )
@@ -320,14 +367,25 @@ def main():
     os.makedirs(run_dir, exist_ok=True)
 
     logger = CSVLogger(save_dir=run_dir, name="logs")
+    val_loader = None
+    val_kwargs = {}
+    if args.val_batches > 0:
+        print(f"Building {args.val_batches} validation batches "
+              f"(batch {args.val_batch_size}, seed {args.val_seed})...")
+        val_loader = torch.utils.data.DataLoader(
+            build_val_batches(args, spec), batch_size=None, num_workers=0,
+        )
+        val_kwargs = {"val_check_interval": args.val_every, "check_val_every_n_epoch": None}
     ckpt_cb = ModelCheckpoint(
-        monitor="train/loss", mode="min", save_top_k=1, filename="best",
+        monitor="val/tv_true" if val_loader is not None else "train/loss",
+        mode="min", save_top_k=1, filename="best",
     )
 
     print("Creating trainer...")
     torch.set_float32_matmul_precision("high")
 
     trainer = Trainer(
+        **val_kwargs,
         callbacks=[ckpt_cb],
         max_steps=args.train_step,
         accelerator="auto",
@@ -347,13 +405,17 @@ def main():
     print(f"  Edge prob:       {edge_str}")
     print(f"  Context:         {context_str}")
     print(f"  Training steps:  {args.train_step}")
+    print(f"  Model:           {args.arch} L={args.num_layers} H={args.n_head} "
+          f"D={args.n_embd} dropout={args.dropout} mask={args.mask_value}")
+    print(f"  Loss:            {args.loss}")
     print(f"  Output:          {run_dir}")
 
     if args.resume_from:
         print(f"\n  Resuming from checkpoint: {args.resume_from}")
-        trainer.fit(lit, train_dataloaders=train_loader, ckpt_path=args.resume_from)
+        trainer.fit(lit, train_dataloaders=train_loader, val_dataloaders=val_loader,
+                    ckpt_path=args.resume_from)
     else:
-        trainer.fit(lit, train_dataloaders=train_loader)
+        trainer.fit(lit, train_dataloaders=train_loader, val_dataloaders=val_loader)
 
     print("\n" + "=" * 70)
     print("TRAINING COMPLETE!")
@@ -362,7 +424,7 @@ def main():
     # ---- Load best checkpoint
     best_ckpt_path = ckpt_cb.best_model_path
     print(f"  Best checkpoint: {best_ckpt_path}")
-    print(f"  Best train/loss: {ckpt_cb.best_model_score:.6f}")
+    print(f"  Best {ckpt_cb.monitor}: {ckpt_cb.best_model_score:.6f}")
 
     lit_best = ICLLightningModule.load_from_checkpoint(best_ckpt_path)
     trained_model = lit_best.model

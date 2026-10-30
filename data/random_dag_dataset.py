@@ -35,6 +35,7 @@ class RandomDAGBatchSpec:
     min_context_len: Optional[int] = None       # dynamic context length range
     max_context_len: Optional[int] = None
     ensure_connected: bool = True               # guarantee no isolated nodes
+    mask_value: int = 0                         # fill value for hidden entries (-1 for the theory model)
     dtype: torch.dtype = torch.long
     device: Optional[torch.device] = None
 
@@ -52,6 +53,8 @@ class RandomDAGICLDataset(IterableDataset):
     Output per batch:
         x      : (B, L, N+1)  masked observations + target index
         y      : (B,)         Bayesian CPT estimate (scalar probability)
+        y_obs  : (B,)         realized value of the target node at the test row
+        p_true : (B,)         true P(X_t = 1 | parents) at the test row
         graph_id       : (B,)
         topo_nodes     : list[str]
         target_index   : int
@@ -151,10 +154,11 @@ class RandomDAGICLDataset(IterableDataset):
             )
 
             # 6. Masking
-            X_mask = X_full.copy()
+            mv = int(self.spec.mask_value)
+            X_mask = X_full.astype(np.int64, copy=True)
             if t + 1 < N:
-                X_mask[:, :L - 1, t + 1:] = 0   # context: mask future
-            X_mask[:, L - 1, t:] = 0             # test: mask target + future
+                X_mask[:, :L - 1, t + 1:] = mv   # context: mask future
+            X_mask[:, L - 1, t:] = mv             # test: mask target + future
 
             # 7. Compute Bayesian CPT estimate (Y) from context
             m = L - 1
@@ -194,9 +198,14 @@ class RandomDAGICLDataset(IterableDataset):
             tgt = np.full((B, L, 1), t, dtype=np.int64)
             X_out = np.concatenate([X_mask.astype(np.int64), tgt], axis=2)
 
+            y_obs = X_full[:, L - 1, t].astype(np.float32)
+            p_true = p1_list[t][graph_ids, cfg_test].astype(np.float32)
+
             batch: Dict[str, Any] = {
                 "x": torch.as_tensor(X_out, dtype=dtype, device=device),
                 "y": torch.as_tensor(y, dtype=torch.float32, device=device),
+                "y_obs": torch.as_tensor(y_obs, dtype=torch.float32, device=device),
+                "p_true": torch.as_tensor(p_true, dtype=torch.float32, device=device),
                 "graph_id": torch.as_tensor(graph_ids, dtype=torch.long, device=device),
                 "topo_nodes": list(template.topo_nodes),
                 "target_index": t,

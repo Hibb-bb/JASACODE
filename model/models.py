@@ -120,3 +120,133 @@ class NonCausalGPT2BinaryHead(nn.Module):
         h_last = h[:, -1, :]                             # (B, n_embd) test token
         logits = self.read_out(h_last).squeeze(-1)        # (B,)
         return logits
+
+
+class _SelfMaskedAttention(nn.Module):
+    """
+    Multi-head (default single-head) softmax attention with the "standard masking"
+    of Section 4: a token never attends to itself. No output projection, no bias,
+    matching Attn(X) = X + V X softmax[(KX)^T (QX)].
+    """
+
+    def __init__(self, dim: int, n_head: int = 1) -> None:
+        super().__init__()
+        if dim % n_head != 0:
+            raise ValueError(f"dim={dim} must be divisible by n_head={n_head}")
+        self.dim = dim
+        self.n_head = n_head
+        self.head_dim = dim // n_head
+        self.q = nn.Linear(dim, dim, bias=False)
+        self.k = nn.Linear(dim, dim, bias=False)
+        self.v = nn.Linear(dim, dim, bias=False)
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        B, L, D = h.shape
+        H, Dh = self.n_head, self.head_dim
+        q = self.q(h).view(B, L, H, Dh).transpose(1, 2)  # (B,H,L,Dh)
+        k = self.k(h).view(B, L, H, Dh).transpose(1, 2)
+        v = self.v(h).view(B, L, H, Dh).transpose(1, 2)
+        scores = torch.matmul(q, k.transpose(-1, -2)) / (Dh ** 0.5)  # (B,H,L,L)
+        if L > 1:
+            eye = torch.eye(L, dtype=torch.bool, device=h.device)
+            scores = scores.masked_fill(eye, float("-inf"))
+        attn = torch.softmax(scores, dim=-1)
+        out = torch.matmul(attn, v)  # (B,H,L,Dh)
+        return out.transpose(1, 2).reshape(B, L, D)
+
+
+class _TheoryBlock(nn.Module):
+    """TF(X) = FF[Attn(X)] with FF(X) = X + W2 relu(W1 X). No LayerNorm, no dropout."""
+
+    def __init__(self, dim: int, n_head: int, ffn_mult: int, layernorm: bool) -> None:
+        super().__init__()
+        self.attn = _SelfMaskedAttention(dim, n_head)
+        self.w1 = nn.Linear(dim, ffn_mult * dim)
+        self.w2 = nn.Linear(ffn_mult * dim, dim)
+        self.ln1 = nn.LayerNorm(dim) if layernorm else nn.Identity()
+        self.ln2 = nn.LayerNorm(dim) if layernorm else nn.Identity()
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        h = h + self.attn(self.ln1(h))
+        h = h + self.w2(torch.relu(self.w1(self.ln2(h))))
+        return h
+
+
+class TheoryTransformerBinaryHead(nn.Module):
+    """
+    Implementation of the architecture in Theorem 4.1 for binary nodes:
+
+      f(X) = Linear[Read(TF2(TF1(X)))]
+
+    - input tokens are one-hot encoded: values block (N*d, masked entries -> 0),
+      target-node indicator p (N), and a query flag (1) distinguishing the test
+      token (the role of p_q vs p in eq. (3.1)).
+    - a linear read-in maps that to width n_embd (default (2N+1)*d as in the theorem),
+    - n_layer (default 2) blocks of single-head self-masked softmax attention and a
+      square ReLU feed-forward layer, both with skip connections,
+    - no LayerNorm, no dropout, no positional embedding (the context is a set),
+    - Read = last token, Linear -> scalar logit for P(X_t = 1).
+
+    Input is (B, L, N+1) integers like NonCausalGPT2BinaryHead, but masked entries
+    must be negative (e.g. -1); a masked value of 0 is indistinguishable from X=0.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,          # N + 1 (same convention as the GPT2 head)
+        num_classes: int = 2,
+        n_embd: Optional[int] = None,
+        n_layer: int = 2,
+        n_head: int = 1,
+        ffn_mult: int = 1,
+        layernorm: bool = False,
+        **unused,                # swallow gpt2-only kwargs (dropout, max_seq_len, ...)
+    ) -> None:
+        super().__init__()
+        self.num_nodes = int(input_dim) - 1
+        self.num_classes = int(num_classes)
+        N, d = self.num_nodes, self.num_classes
+        if n_embd is None:
+            n_embd = (2 * N + 1) * d
+        self.n_embd = int(n_embd)
+        self.onehot_dim = N * d + N + 1
+        self.read_in = nn.Linear(self.onehot_dim, self.n_embd)
+        self.blocks = nn.ModuleList(
+            [_TheoryBlock(self.n_embd, n_head, ffn_mult, layernorm) for _ in range(n_layer)]
+        )
+        self.read_out = nn.Linear(self.n_embd, 1)
+
+    def encode(self, x: torch.Tensor) -> torch.Tensor:
+        """(B, L, N+1) ints (negative = masked) -> (B, L, N*d + N + 1) one-hot floats."""
+        B, L, _ = x.shape
+        N, d = self.num_nodes, self.num_classes
+        vals = x[..., :N].long()                       # (B,L,N) in {-1,0,..,d-1}
+        tgt = x[..., N].long()                         # (B,L)
+        valid = (vals >= 0)
+        oh = torch.nn.functional.one_hot(vals.clamp(min=0), d).float()  # (B,L,N,d)
+        oh = oh * valid.unsqueeze(-1).float()
+        oh = oh.reshape(B, L, N * d)
+        p = torch.nn.functional.one_hot(tgt.clamp(0, N - 1), N).float()  # (B,L,N)
+        q = torch.zeros((B, L, 1), dtype=torch.float32, device=x.device)
+        q[:, -1, 0] = 1.0                              # query flag on the test token
+        return torch.cat([oh, p, q], dim=-1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.dim() != 3:
+            raise ValueError(f"Expected x (B,L,D), got {tuple(x.shape)}")
+        h = self.read_in(self.encode(x))
+        for blk in self.blocks:
+            h = blk(h)
+        return self.read_out(h[:, -1, :]).squeeze(-1)
+
+
+def build_binary_model(arch: str, input_dim: int, **kwargs) -> nn.Module:
+    """Factory used by the Lightning modules. arch in {"gpt2", "theory"}."""
+    if arch == "gpt2":
+        gpt2_keys = {"n_embd", "n_layer", "n_head", "dropout", "max_seq_len", "disable_causal"}
+        return NonCausalGPT2BinaryHead(
+            input_dim=input_dim, **{k: v for k, v in kwargs.items() if k in gpt2_keys}
+        )
+    if arch == "theory":
+        return TheoryTransformerBinaryHead(input_dim=input_dim, **kwargs)
+    raise ValueError(f"Unknown arch {arch!r}; expected 'gpt2' or 'theory'")

@@ -21,6 +21,7 @@ class EvalSpec:
     output_csv: str = "eval_tv.csv"
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
     infer_batch_size: int = 512
+    mask_value: int = 0  # fill value for hidden entries in the model input; must match training
 
 
 def _compute_parent_cfg(
@@ -43,28 +44,29 @@ def _compute_prefix_cfg_binary(rows: np.ndarray) -> np.ndarray:
     return (rows.astype(np.int64) * weights).sum(axis=1)
 
 
-def _icl_masked_x(X_full: np.ndarray, target_index: int) -> np.ndarray:
+def _icl_masked_x(X_full: np.ndarray, target_index: int, mask_value: int = 0) -> np.ndarray:
     """Same node masking as the model ICL input (without appended target_index channel).
 
-    Context rows: zero columns t+1..N-1. Test row: zero columns t..N-1.
+    Context rows: fill columns t+1..N-1 with mask_value. Test row: fill columns t..N-1.
     """
     B, L, N = X_full.shape
     t = int(target_index)
-    X_mask = X_full.copy()
+    X_mask = X_full.astype(np.int64, copy=True)
     if t + 1 < N:
-        X_mask[:, : L - 1, t + 1 :] = 0
-    X_mask[:, L - 1, t:] = 0
-    return X_mask.astype(np.int64, copy=False)
+        X_mask[:, : L - 1, t + 1 :] = mask_value
+    X_mask[:, L - 1, t:] = mask_value
+    return X_mask
 
 
 def _build_icl_x(
     X_full: np.ndarray,
     target_index: int,
+    mask_value: int = 0,
 ) -> np.ndarray:
     """Build model input (B, L, N+1) with masking and appended target_index."""
     B, L, N = X_full.shape
     t = int(target_index)
-    X_mask = _icl_masked_x(X_full, target_index)
+    X_mask = _icl_masked_x(X_full, target_index, mask_value)
     tgt_feat = np.full((B, L, 1), t, dtype=np.int64)
     X_out = np.concatenate([X_mask, tgt_feat], axis=2)
     return X_out
@@ -270,7 +272,7 @@ def evaluate_tv_over_context_with_baselines(
                     cfg = _compute_parent_cfg(test_prefix, parents_idx)
                     p_true = p1_list_fixed[t][graph_ids, cfg].astype(np.float64)
 
-                    X_out = _build_icl_x(X_full, target_index=t)
+                    X_out = _build_icl_x(X_full, target_index=t, mask_value=spec.mask_value)
                     x_tensor = torch.as_tensor(X_out, dtype=torch.float32, device=device)
                     with torch.no_grad():
                         logits = model(x_tensor)
@@ -377,7 +379,7 @@ def evaluate_tv_over_context(
                 )
 
                 for t in range(N):
-                    X_out = _build_icl_x(X_full, target_index=t)
+                    X_out = _build_icl_x(X_full, target_index=t, mask_value=spec.mask_value)
 
                     y_test = X_full[:, L - 1, t].astype(np.int64)
 
