@@ -519,3 +519,65 @@ def get_mixed_graph_structures_10node(seed=2000):
 def get_structure_names():
     """Returns the names of the three structures in order."""
     return ["tree", "chain", "general"]
+
+
+# ============================================================
+#  Lag-chain families (structure-inference probes)
+# ============================================================
+
+def get_lag_graph(num_nodes, lags, seed=2000):
+    """
+    Graph on columns 0..num_nodes-1 where column t has parents {t - l : l in lags, t - l >= 0}.
+
+    lags=(1,) is the chain; lags=(1, 2) adds the skip-one edges, and so on.
+    """
+    rng = np.random.default_rng(seed)
+    names = [chr(ord("A") + i) for i in range(num_nodes)]
+    bn = BinaryBayesNet()
+    for n in names:
+        bn.add_node(n)
+    for t, child in enumerate(names):
+        parents = [names[t - l] for l in sorted(lags) if t - l >= 0]
+        for p in parents:
+            bn.add_edge(p, child)
+        bn.set_parents(child, parents)
+        bn.set_cpt(child, random_binary_cpt(len(parents), rng))
+    return bn
+
+
+GRAPH_FAMILIES = {
+    # Pairwise edge-disjoint: column t has parent t-1, t-2 or t-3 depending on the graph.
+    "disjoint": [("lag1", (1,)), ("lag2", (2,)), ("lag3", (3,))],
+    # Nested: lag1 ⊂ lag12 ⊂ lag123 (cumulative unions of the disjoint family).
+    "nested": [("lag1", (1,)), ("lag12", (1, 2)), ("lag123", (1, 2, 3))],
+}
+
+STRUCTURE_TITLES = {
+    "lag1": "Lag-1 chain",
+    "lag2": "Lag-2",
+    "lag3": "Lag-3",
+    "lag12": "Lag-1+2",
+    "lag123": "Lag-1+2+3",
+}
+
+
+def get_graph_family(family, num_nodes=7, seed=2000):
+    """
+    Returns (structures, names) for a three-graph family.
+
+    family="paper" is the tree/chain/general family; "disjoint" and "nested" are lag-chain
+    families (see GRAPH_FAMILIES).
+    """
+    if family == "paper":
+        fns = {5: get_mixed_graph_structures_5node, 7: get_mixed_graph_structures,
+               10: get_mixed_graph_structures_10node}
+        return fns[num_nodes](seed=seed), get_structure_names()
+    if family not in GRAPH_FAMILIES:
+        raise ValueError(f"Unknown graph family {family!r}")
+    specs = GRAPH_FAMILIES[family]
+    structures = [get_lag_graph(num_nodes, lags, seed=seed + i) for i, (_, lags) in enumerate(specs)]
+    return structures, [name for name, _ in specs]
+
+
+def structure_title(name):
+    return STRUCTURE_TITLES.get(name, name.title())

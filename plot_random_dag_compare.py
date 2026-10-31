@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Compare trained runs on the fixed tree/chain/general evaluation.
+Compare trained runs on the fixed tree/chain/general evaluation (or a lag-chain family, see
+--graph-family).
 
 Each --run LABEL DIR points to a directory with
 {run_prefix}_seed{seed}_{run_suffix}_eval/fixed_structures (e.g. the paper random-DAG run and
@@ -20,7 +21,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-STRUCTURES = ["tree", "chain", "general"]
+from data import GRAPH_FAMILIES, get_graph_family, structure_title
+
 TV_COLS = ["tv_model", "tv_naive", "tv_bayes"]
 COLORS = ["#7f7f7f", "#1f77b4", "#d62728", "#ff9896", "#aec7e8", "#9467bd"]
 # Naive, Bayes and union Bayes keep C1/C2/C3 as in the union_zoom plot; runs avoid those colors.
@@ -38,6 +40,8 @@ def parse_args():
     p.add_argument("--title", type=str, default=None, help="Zoom figure title.")
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333])
     p.add_argument("--num-nodes", type=int, default=7)
+    p.add_argument("--graph-family", type=str, default="paper", choices=["paper", *GRAPH_FAMILIES],
+                   help="Evaluated family: paper = tree/chain/general.")
     p.add_argument("--context-len", type=int, default=500)
     p.add_argument("--zoom-min", type=int, default=50)
     p.add_argument("--output-dir", type=str, required=True)
@@ -73,10 +77,11 @@ def main():
         TV_COLS.append("tv_union_bayes")
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    _, structures = get_graph_family(args.graph_family, args.num_nodes, seed=42)
 
     data = {}
     for label, run_dir in args.run:
-        for s in STRUCTURES:
+        for s in structures:
             per_seed = load(run_dir, s, args)
             node_avg = per_seed.groupby(["context_len", "seed"], as_index=False)[TV_COLS].mean()
             data[(label, s)] = {
@@ -90,7 +95,7 @@ def main():
     # Zoomed node-averaged curves, same style as summarize_union_eval.py's union_zoom plot
     plt.rcParams.update({"font.size": 14})
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
-    for ax, s in zip(axes, STRUCTURES):
+    for ax, s in zip(axes, structures):
         for i, label in enumerate(labels):
             d = data[(label, s)]["avg"]
             d = d[d["context_len"] >= args.zoom_min]
@@ -105,7 +110,7 @@ def main():
         if args.show_union:
             ax.errorbar(d["context_len"], d["tv_union_bayes_mean"], yerr=d["tv_union_bayes_std"],
                         marker="o", capsize=3, color="C3", label="Bayes (union parents)")
-        ax.set_title(s.title())
+        ax.set_title(structure_title(s))
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
     axes[0].set_ylabel("TV Distance (avg over nodes)")
@@ -121,7 +126,7 @@ def main():
     fig, axes = plt.subplots(1, 3, figsize=(20, 5.2), sharey=True)
     nodes = np.arange(args.num_nodes)
     width = 0.8 / len(labels)
-    for ax, s in zip(axes, STRUCTURES):
+    for ax, s in zip(axes, structures):
         for i, label in enumerate(labels):
             d = data[(label, s)]["node"]
             d = d[d["context_len"] == args.context_len].sort_values("target_index")
@@ -134,9 +139,13 @@ def main():
                       label="Naive" if j == 0 else None)
             ax.hlines(bv, j - 0.45, j + 0.45, colors="k", linestyles="--", linewidth=1.8,
                       label="Bayes (true graph)" if j == 0 else None)
+        if args.show_union:
+            for j, uv in enumerate(d["tv_union_bayes_mean"]):
+                ax.hlines(uv, j - 0.45, j + 0.45, colors="C3", linestyles="-.", linewidth=1.8,
+                          label="Bayes (union parents)" if j == 0 else None)
         ax.set_xticks(nodes)
         ax.set_xticklabels([f"n{t}" for t in nodes])
-        ax.set_title(s.title())
+        ax.set_title(structure_title(s))
         ax.set_xlabel("Node (code column index)")
         ax.grid(axis="y", alpha=0.3)
     axes[0].set_ylabel(f"TV Distance at {args.context_len} examples")

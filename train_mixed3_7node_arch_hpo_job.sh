@@ -21,6 +21,8 @@
 # Validation: 48 held-out-CPT batches of 64 every 1000 steps; checkpoint = best val/tv_true.
 #
 # Required env: HPO_ARCH (gpt2|theory), HPO_LOSS (tv|ce), HPO_STAGE (1|2).
+# Optional env: HPO_LAYERS (e.g. 4) overrides the arch's default depth; runs then go to
+#               runs/hpo/mixed3_7nodes_${HPO_ARCH}${HPO_LAYERS}L_50k instead.
 # HPO_STAGE=1 (--array=0-5): batch {16, 64} x lr {1e-4, 3e-4, 1e-3}, seed 1111.
 # HPO_STAGE=2 (--array=0-1): seeds {2222, 3333} with the stage-1 config of lowest minimum
 #                            val/tv_true (summarize_mixed3_arch_hpo.py --select-*).
@@ -45,6 +47,12 @@ BATCH_GRID=(16 64)
 LR_GRID=(1e-4 3e-4 1e-3)
 NUM_NODES=7
 HPO_ROOT=runs/hpo/mixed3_7nodes_arch_50k
+LAYER_ARGS=()
+if [[ -n "${HPO_LAYERS:-}" ]]; then
+  [[ "$HPO_LAYERS" =~ ^[0-9]+$ ]] || { echo "HPO_LAYERS must be a positive integer" >&2; exit 1; }
+  HPO_ROOT=runs/hpo/mixed3_7nodes_${arch}${HPO_LAYERS}L_50k
+  LAYER_ARGS=(--num-layers "$HPO_LAYERS")
+fi
 idx=$SLURM_ARRAY_TASK_ID
 
 case "${HPO_STAGE}" in
@@ -74,6 +82,7 @@ EVAL_DIR=${OUTPUT_DIR}/fixed_naive_eval/${RUN_NAME}_eval/fixed_structures
 
 TRAIN_ARGS=(
   --arch "$arch"
+  "${LAYER_ARGS[@]}"
   --loss "$loss"
   --batch-size "$batch"
   --context-len 500
@@ -102,7 +111,7 @@ EVAL_ARGS=(
 )
 
 echo "=========================================="
-echo "Mixed 3-graph HPO stage ${HPO_STAGE}: arch=${arch} loss=${loss} batch=${batch} lr=${lr} seed=${seed}"
+echo "Mixed 3-graph HPO stage ${HPO_STAGE}: arch=${arch} layers=${HPO_LAYERS:-default} loss=${loss} batch=${batch} lr=${lr} seed=${seed}"
 echo "Job: ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}  Node: ${SLURM_NODELIST}  Date: $(date)"
 echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 echo "Command: $(command -v python) ${PROJECT}/train_mixed.py ${TRAIN_ARGS[*]}"

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Evaluate a trained model on fixed structures (tree, chain, general)
-with the paper-correct naive baseline (graph-agnostic FC MLE)
+Evaluate a trained model on fixed structures (tree, chain, general, or a lag-chain
+family; see --graph-family) with the paper-correct naive baseline (graph-agnostic FC MLE)
 and the known-DAG Bayesian baseline.
 
 With --union-parents, also report a Bayesian baseline that conditions on the
-union of parents of each column over the tree/chain/general family.
+union of parents of each column over the evaluated family.
 """
 from __future__ import annotations
 
@@ -19,10 +19,8 @@ import numpy as np
 from data import (
     compile_template_from_structure,
     init_graph_params_uniform,
-    get_mixed_graph_structures_5node,
-    get_mixed_graph_structures,
-    get_mixed_graph_structures_10node,
-    get_structure_names,
+    GRAPH_FAMILIES,
+    get_graph_family,
 )
 from utils import evaluate_tv_over_context_with_baselines, EvalSpec
 from utils.trainer import ICLLightningModule
@@ -43,7 +41,10 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--num-nodes", type=int, default=5, choices=[5, 7, 10])
     parser.add_argument("--union-parents", action="store_true",
                         help="Also evaluate the union-of-parents Bayesian baseline "
-                             "over the tree/chain/general family.")
+                             "over the evaluated graph family.")
+    parser.add_argument("--graph-family", type=str, default=None, choices=["paper", *GRAPH_FAMILIES],
+                        help="Graph family to evaluate (default: the checkpoint's training family, "
+                             "or paper = tree/chain/general for older checkpoints).")
     return parser.parse_args(argv)
 
 
@@ -60,13 +61,9 @@ def main():
           f"layers={lit.hparams.n_layer}  embd={lit.hparams.n_embd}  heads={lit.hparams.n_head}  "
           f"mask={mask_value}")
 
-    if args.num_nodes == 5:
-        structures = get_mixed_graph_structures_5node(seed=42)
-    elif args.num_nodes == 7:
-        structures = get_mixed_graph_structures(seed=42)
-    else:
-        structures = get_mixed_graph_structures_10node(seed=42)
-    structure_names = get_structure_names()
+    family = args.graph_family or lit.hparams.get("graph_family", "paper")
+    structures, structure_names = get_graph_family(family, args.num_nodes, seed=42)
+    print(f"  graph family={family}: {structure_names}")
     templates = [compile_template_from_structure(bn) for bn in structures]
 
     union_parent_idx = None

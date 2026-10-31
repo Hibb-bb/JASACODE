@@ -23,7 +23,9 @@ from data import (
     get_mixed_graph_structures,
     get_mixed_graph_structures_5node,
     get_mixed_graph_structures_10node,
-    get_structure_names,
+    GRAPH_FAMILIES,
+    get_graph_family,
+    structure_title,
 )
 
 
@@ -51,6 +53,7 @@ def get_args():
     p.add_argument("--run-prefix", default="mixed")
     p.add_argument("--run-suffix", default="ctx500_train20000")
     p.add_argument("--num-nodes", type=int, required=True, choices=sorted(STRUCTURE_FNS))
+    p.add_argument("--graph-family", default="paper", choices=["paper", *GRAPH_FAMILIES])
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333, 4444, 5555])
     p.add_argument("--context-lens", type=int, nargs="+", default=[10, 20, 50, 100, 200, 500],
                    help="Context lengths printed in the node-averaged table")
@@ -62,14 +65,15 @@ def get_args():
     return p.parse_args()
 
 
-def parent_set_sizes(num_nodes: int) -> pd.DataFrame:
-    templates = [compile_template_from_structure(bn) for bn in STRUCTURE_FNS[num_nodes](seed=42)]
+def parent_set_sizes(num_nodes: int, family: str) -> pd.DataFrame:
+    structures, names = get_graph_family(family, num_nodes, seed=42)
+    templates = [compile_template_from_structure(bn) for bn in structures]
     union = [
         np.unique(np.concatenate([tpl.parent_idx[t] for tpl in templates]))
         for t in range(num_nodes)
     ]
     rows = []
-    for name, tpl in zip(get_structure_names(), templates):
+    for name, tpl in zip(names, templates):
         for t in range(num_nodes):
             rows.append({
                 "structure": name,
@@ -110,7 +114,8 @@ def main():
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
 
     avg_frames, node_frames = [], []
-    for ax, structure in zip(axes, get_structure_names()):
+    _, structure_names = get_graph_family(args.graph_family, N, seed=42)
+    for ax, structure in zip(axes, structure_names):
         per_seed = load_per_seed(args, structure)
 
         node_avg_per_seed = per_seed.groupby(["context_len", "seed"], as_index=False)[TV_COLS].mean()
@@ -126,7 +131,7 @@ def main():
         for col, label in METHODS:
             ax.errorbar(zoom["context_len"], zoom[f"{col}_mean"], yerr=zoom[f"{col}_std"],
                         marker="o", capsize=3, label=label)
-        ax.set_title(structure.title())
+        ax.set_title(structure_title(structure))
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
 
@@ -140,7 +145,7 @@ def main():
 
     avg_df = pd.concat(avg_frames, ignore_index=True)
     node_df = pd.concat(node_frames, ignore_index=True).merge(
-        parent_set_sizes(N), on=["structure", "target_index"], how="left")
+        parent_set_sizes(N, args.graph_family), on=["structure", "target_index"], how="left")
     avg_path = out_dir / f"union_summary_avg_{N}nodes.csv"
     node_path = out_dir / f"union_summary_per_node_{N}nodes.csv"
     avg_df.to_csv(avg_path, index=False)

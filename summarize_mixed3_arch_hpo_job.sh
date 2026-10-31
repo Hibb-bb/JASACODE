@@ -15,6 +15,8 @@
 # Summary table for train_mixed3_7node_arch_hpo_job.sh, plus, for the selected config of each
 # arch x loss: the paper-layout figures, union_zoom and the same-column per-node figure.
 # Submit with --dependency=afterany:<all stage 2 jobs> so failed configs are still reported.
+# Optional env: HPO_LAYERS, as in train_mixed3_7node_arch_hpo_job.sh (then only the theory model
+#               is summarized, from runs/hpo/mixed3_7nodes_theory${HPO_LAYERS}L_50k).
 
 set -eo pipefail
 
@@ -30,13 +32,19 @@ trap 'rm -rf "$TMPDIR"' EXIT
 NUM_NODES=7
 SEEDS=(1111 2222 3333)
 HPO_ROOT=runs/hpo/mixed3_7nodes_arch_50k
+ARCHS=(theory gpt2)
+if [[ -n "${HPO_LAYERS:-}" ]]; then
+  [[ "$HPO_LAYERS" =~ ^[0-9]+$ ]] || { echo "HPO_LAYERS must be a positive integer" >&2; exit 1; }
+  HPO_ROOT=runs/hpo/mixed3_7nodes_theory${HPO_LAYERS}L_50k
+  ARCHS=(theory)
+fi
 SUMMARY_ARGS=(--hpo-root "$HPO_ROOT" --seeds "${SEEDS[@]}" --context-len 500)
 
 echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 echo "Command: $(command -v python) ${PROJECT}/summarize_mixed3_arch_hpo.py ${SUMMARY_ARGS[*]}"
 python "${PROJECT}/summarize_mixed3_arch_hpo.py" "${SUMMARY_ARGS[@]}"
 
-for arch in theory gpt2; do
+for arch in "${ARCHS[@]}"; do
   for loss in tv ce; do
     SELECT_ARGS=(--hpo-root "$HPO_ROOT" --select-arch "$arch" --select-loss "$loss" --select-seed 1111)
     echo "Command: $(command -v python) ${PROJECT}/summarize_mixed3_arch_hpo.py ${SELECT_ARGS[*]}"

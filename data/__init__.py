@@ -15,6 +15,10 @@ from .mixed_graphs import (
     get_mixed_graph_structures_5node,
     get_mixed_graph_structures_10node,
     get_structure_names,
+    GRAPH_FAMILIES,
+    get_lag_graph,
+    get_graph_family,
+    structure_title,
 )
 from .mixed_dataset import MixedICLBatchSpec, MixedGraphICLSequenceDataset
 from .random_dag import sample_random_dag
@@ -44,6 +48,10 @@ __all__ = [
     "get_general_10node",
     "get_mixed_graph_structures_10node",
     "get_structure_names",
+    "GRAPH_FAMILIES",
+    "get_lag_graph",
+    "get_graph_family",
+    "structure_title",
     # Mixed fixed-structure training
     "MixedICLBatchSpec",
     "MixedGraphICLSequenceDataset",

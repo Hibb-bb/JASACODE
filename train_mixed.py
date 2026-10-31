@@ -26,9 +26,8 @@ import seaborn as sns
 from data import (
     compile_template_from_structure,
     init_graph_params_uniform,
-    get_mixed_graph_structures,
-    get_mixed_graph_structures_5node,
-    get_structure_names,
+    GRAPH_FAMILIES,
+    get_graph_family,
     MixedICLBatchSpec,
     MixedGraphICLSequenceDataset,
 )
@@ -91,6 +90,14 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=7,
         choices=[5, 7],
         help="Number of nodes per graph structure (5 or 7).",
+    )
+    parser.add_argument(
+        "--graph-family",
+        type=str,
+        default="paper",
+        choices=["paper", *GRAPH_FAMILIES],
+        help="paper: tree/chain/general. disjoint: lag-1/2/3 chains (edge-disjoint). "
+             "nested: lag1 ⊂ lag12 ⊂ lag123.",
     )
 
     # Training
@@ -513,12 +520,8 @@ def main():
     args = get_args()
 
     N = args.num_nodes
-    print(f"Creating mixed graph structures ({N} nodes each)...")
-    if N == 5:
-        structures = get_mixed_graph_structures_5node(seed=args.seed)
-    else:
-        structures = get_mixed_graph_structures(seed=args.seed)
-    structure_names = get_structure_names()
+    print(f"Creating mixed graph structures ({N} nodes each, family={args.graph_family})...")
+    structures, structure_names = get_graph_family(args.graph_family, N, seed=args.seed)
     
     print(f"Structures: {structure_names}")
     
@@ -619,6 +622,7 @@ def main():
         max_seq_len=max_seq_len,
         disable_causal=True,
         mask_value=args.mask_value,  # stored in hparams so eval_fixed_structures.py masks the same way
+        graph_family=args.graph_family,  # likewise, so the eval uses the training family
     )
 
     # ---- Logging + Trainer
