@@ -13,7 +13,7 @@ Gap closed of a method X at a context length = (TV_union - TV_X) / (TV_union - T
 TV averaged over nodes and seeds. Undefined (not plotted) where union and true parents coincide.
 
 Figure (--output): top row TV vs number of examples (>= --zoom-min); bottom row gap closed (%),
-with the family average's mean posterior probability of the true graph (%).
+with the family average's mean posterior probability of the true graph at the last node (%).
 """
 import argparse
 from pathlib import Path
@@ -39,7 +39,8 @@ def parse_args():
     p.add_argument("--run-suffix", default="ctx500_train20000")
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333])
     p.add_argument("--num-nodes", type=int, default=7)
-    p.add_argument("--min-context", type=int, default=10, help="Smallest context length in the bottom row.")
+    p.add_argument("--min-context", type=int, default=50,
+                   help="Smallest context length in the bottom row (models were trained at 500).")
     p.add_argument("--zoom-min", type=int, default=50, help="Smallest context length in the top row.")
     p.add_argument("--table-context-lens", type=int, nargs="+", default=[20, 100, 500])
     p.add_argument("--title", default=None)
@@ -57,7 +58,11 @@ def load_avg(run_dir, structure, args):
             continue
         df = pd.read_csv(path, usecols=["context_len", "target_index", "tv_model"] + BASE_COLS)
         node = df.groupby(["context_len", "target_index"], as_index=False).mean()
-        frames.append(node.groupby("context_len").mean().drop(columns="target_index").assign(seed=seed))
+        avg = node.groupby("context_len").mean().drop(columns="target_index")
+        # Earlier targets see fewer columns (column 0 alone cannot tell the graphs apart), so the
+        # graph posterior is reported at the last target, which sees every column.
+        last = node[node["target_index"] == args.num_nodes - 1].set_index("context_len")["post_true"]
+        frames.append(avg.assign(post_true_last=last, seed=seed))
     if not frames:
         raise SystemExit(f"No --family-bayes eval CSVs for {structure} under {run_dir}")
     per_seed = pd.concat(frames)
@@ -109,12 +114,12 @@ def main():
                 ax.plot(x[keep], gap_closed(avg["tv_model"].to_numpy(), union, true)[keep], "o-",
                         color=RUN_COLORS[i % len(RUN_COLORS)], label=label)
             ax.plot(x[keep], fam_gap[keep], "s--", color="k", label="Bayes, averaged over the family (ideal)")
-        ax.plot(x[keep], 100.0 * ref["post_true"].to_numpy()[keep], ":", color="k", linewidth=2,
-                label="Ideal learner's P(true graph | data)")
+        ax.plot(x[keep], 100.0 * ref["post_true_last"].to_numpy()[keep], ":", color="k", linewidth=2,
+                label=f"Ideal learner's P(true graph | data), node n{args.num_nodes - 1}")
         ax.axhline(0, color="C3", linewidth=1)
         ax.axhline(100, color="C2", linewidth=1)
         ax.set_xscale("log")
-        ax.set_ylim(-10, 110)
+        ax.set_ylim(-50, 110)
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
 
@@ -124,7 +129,7 @@ def main():
             j = int(np.flatnonzero(x == m)[0])
             row = {"graph": s, "context_len": m, "union": union[j], "true": true[j],
                    "family": ref["tv_family"].iloc[j], "family_gap_%": fam_gap[j],
-                   "P(true graph)_%": 100.0 * ref["post_true"].iloc[j]}
+                   f"P(true graph | n{args.num_nodes - 1})_%": 100.0 * ref["post_true_last"].iloc[j]}
             for label in labels:
                 tv = data[(label, s)][0]["tv_model"].iloc[j]
                 row[label] = tv
