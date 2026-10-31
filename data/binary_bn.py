@@ -68,6 +68,7 @@ class BinaryBayesNet:
         self._node_set: set[str] = set()
         self._parents: Dict[str, List[str]] = {}
         self._cpt_p1: Dict[str, np.ndarray] = {}  # node -> (2^k,) float
+        self._column_order: Optional[List[str]] = None
         self._frozen: bool = False
 
     @property
@@ -149,9 +150,26 @@ class BinaryBayesNet:
         if missing:
             raise BNError(f"Missing CPTs for nodes: {missing}")
 
+    def set_column_order(self, order: Sequence[str]) -> None:
+        """
+        Fix the compiled column order instead of the Kahn order; it must be topological.
+        """
+        if self._frozen:
+            raise BNError("Cannot modify: network is frozen/compiled.")
+        if sorted(order) != sorted(self._nodes):
+            raise BNError("Column order must list every node exactly once.")
+        self._column_order = list(order)
+
     def _validate_dag(self) -> List[str]:
         topo = _topological_sort(self._nodes, self._parents)
-        return topo
+        if self._column_order is None:
+            return topo
+        pos = {n: i for i, n in enumerate(self._column_order)}
+        for child in self._column_order:
+            for p in self._parents[child]:
+                if pos[p] >= pos[child]:
+                    raise BNError(f"Column order is not topological: '{p}' must precede '{child}'.")
+        return list(self._column_order)
 
     def compile(self) -> "CompiledBinaryBayesNet":
         """

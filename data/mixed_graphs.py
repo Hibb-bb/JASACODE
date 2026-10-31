@@ -542,6 +542,7 @@ def get_lag_graph(num_nodes, lags, seed=2000):
             bn.add_edge(p, child)
         bn.set_parents(child, parents)
         bn.set_cpt(child, random_binary_cpt(len(parents), rng))
+    bn.set_column_order(names)
     return bn
 
 
