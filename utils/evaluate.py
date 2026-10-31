@@ -8,9 +8,14 @@ from typing import List, Sequence, Optional
 import numpy as np
 import torch
 
-from data.bn_template import BNTemplate
+from data.bn_template import BNTemplate, CPT_UPPER
 from data.multigraph_sampler import sample_many_graphs
 from data.binary_bn import BNError
+
+# Midpoint grid on (0, CPT_UPPER) for posterior integrals under the Uniform(0, CPT_UPPER) CPT prior.
+_P_GRID = (np.arange(1000) + 0.5) * (CPT_UPPER / 1000)
+_LOG_P = np.log(_P_GRID)
+_LOG_1MP = np.log1p(-_P_GRID)
 
 
 @dataclass
@@ -184,12 +189,76 @@ def _mle_given_parent_set(
     return p_hat, tot_at_cfg
 
 
+def _cell_counts(rows: np.ndarray, parents_idx: np.ndarray, j: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per-episode counts over rows (B, R, N): (#{X_j=1}, #rows) per parent cfg, each (B, 2^k)."""
+    B, R, N = rows.shape
+    K = 1 << int(np.asarray(parents_idx).size)
+    cfg = _compute_parent_cfg(rows.reshape(B * R, N), np.asarray(parents_idx, dtype=np.int64)).reshape(B, R)
+    flat = (np.arange(B, dtype=np.int64)[:, None] * K + cfg).ravel()
+    n = np.bincount(flat, minlength=B * K).reshape(B, K).astype(np.float64)
+    n1 = np.bincount(flat, weights=rows[:, :, j].ravel().astype(np.float64), minlength=B * K).reshape(B, K)
+    return n1, n
+
+
+def _beta_grid_terms(n1: np.ndarray, n0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Under the Uniform(0, CPT_UPPER) prior on p: log marginal likelihood of n1 ones and n0 zeros,
+    and the posterior mean of p. Same shape as n1.
+    """
+    logf = n1[..., None] * _LOG_P + n0[..., None] * _LOG_1MP
+    mx = logf.max(axis=-1, keepdims=True)
+    w = np.exp(logf - mx)
+    s = w.sum(axis=-1)
+    log_ml = np.log(s) + mx[..., 0] - np.log(_P_GRID.size)
+    return log_ml, (w * _P_GRID).sum(axis=-1) / s
+
+
+def _posterior_mean_given_parent_set(X_full: np.ndarray, parents_idx: np.ndarray, t: int) -> np.ndarray:
+    """Posterior mean of P(X_t=1 | test cfg of parents_idx) from the context rows. (B,)"""
+    n1, n = _cell_counts(X_full[:, :-1, :], parents_idx, t)
+    cfg = _compute_parent_cfg(X_full[:, -1, :], np.asarray(parents_idx, dtype=np.int64))
+    r = np.arange(X_full.shape[0])
+    return _beta_grid_terms(n1[r, cfg], n[r, cfg] - n1[r, cfg])[1]
+
+
+def _family_posterior_predictive(
+    X_full: np.ndarray,
+    t: int,
+    family_parent_idx: Sequence[Sequence[np.ndarray]],
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Bayesian model averaging over a graph family with a uniform prior on the graphs and i.i.d.
+    Uniform(0, CPT_UPPER) CPT entries, using exactly what the model sees: columns 0..t of the
+    context rows and columns 0..t-1 of the test row.
+    Returns (posterior-mean P(X_t=1 | data) (B,), posterior over the graphs (B, n_graphs)).
+    """
+    B = X_full.shape[0]
+    ctx = X_full[:, :-1, :]
+    log_ev = np.zeros((B, len(family_parent_idx)))
+    preds = np.empty((B, len(family_parent_idx)))
+    cache = {}
+    for g, parent_idx in enumerate(family_parent_idx):
+        for j in range(t + 1):
+            key = (j, tuple(np.asarray(parent_idx[j]).tolist()))
+            if key not in cache:
+                rows = X_full if j < t else ctx  # the test row shows x_j only for j < t
+                n1, n = _cell_counts(rows, parent_idx[j], j)
+                cache[key] = _beta_grid_terms(n1, n - n1)[0].sum(axis=1)
+            log_ev[:, g] += cache[key]
+        preds[:, g] = _posterior_mean_given_parent_set(X_full, parent_idx[t], t)
+    post = np.exp(log_ev - log_ev.max(axis=1, keepdims=True))
+    post /= post.sum(axis=1, keepdims=True)
+    return (post * preds).sum(axis=1), post
+
+
 def evaluate_tv_over_context_with_baselines(
     model: torch.nn.Module,
     template: BNTemplate,
     p1_list_fixed: List[np.ndarray],
     spec: EvalSpec,
     union_parent_idx: Optional[Sequence[np.ndarray]] = None,
+    family_parent_idx: Optional[Sequence[Sequence[np.ndarray]]] = None,
+    family_true_index: Optional[int] = None,
 ) -> None:
     """
     Evaluates model, naive baseline (paper-correct: FC MLE), and Bayesian baseline (known DAG).
@@ -200,6 +269,13 @@ def evaluate_tv_over_context_with_baselines(
     union_parent_idx[t], column indices of the union of parents of column t over a
     family of training structures.
     If m=0, tv_naive is 1.0. If no context row matches the relevant cfg, TV -> 1.0.
+
+    With family_parent_idx (parent_idx of every graph in the training family), also report
+    posterior means under the Uniform(0, CPT_UPPER) CPT prior (no empty-cell penalty):
+      bayes_post   true parents
+      union_post   union parents (only if union_parent_idx is given)
+      family       Bayesian model averaging over the family (uniform graph prior)
+      post_true    family posterior of the evaluated graph (family_true_index)
     """
     N = template.num_nodes
     if len(p1_list_fixed) != N:
@@ -242,6 +318,12 @@ def evaluate_tv_over_context_with_baselines(
     ]
     if union_parent_idx is not None:
         fieldnames += ["p_hat_union_bayes", "tv_union_bayes"]
+    if family_parent_idx is not None:
+        fieldnames += ["p_hat_bayes_post", "tv_bayes_post", "p_hat_family", "tv_family"]
+        if union_parent_idx is not None:
+            fieldnames += ["p_hat_union_post", "tv_union_post"]
+        if family_true_index is not None:
+            fieldnames += ["post_true"]
 
     with out_path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -295,6 +377,19 @@ def evaluate_tv_over_context_with_baselines(
                         tv_union = _tv_abs_binary_safe(p_hat_union, p_true)
                         tv_union = np.where(union_tot == 0, 1.0, tv_union)
 
+                    extra = {}
+                    if family_parent_idx is not None:
+                        extra["p_hat_bayes_post"] = _posterior_mean_given_parent_set(X_full, parents_idx, t)
+                        extra["p_hat_family"], post = _family_posterior_predictive(X_full, t, family_parent_idx)
+                        extra["tv_bayes_post"] = np.abs(extra["p_hat_bayes_post"] - p_true)
+                        extra["tv_family"] = np.abs(extra["p_hat_family"] - p_true)
+                        if union_parent_idx is not None:
+                            extra["p_hat_union_post"] = _posterior_mean_given_parent_set(
+                                X_full, union_parent_idx[t], t)
+                            extra["tv_union_post"] = np.abs(extra["p_hat_union_post"] - p_true)
+                        if family_true_index is not None:
+                            extra["post_true"] = post[:, family_true_index]
+
                     for i in range(B):
                         row = {
                             "context_len": int(m),
@@ -313,6 +408,8 @@ def evaluate_tv_over_context_with_baselines(
                         if union_parent_idx is not None:
                             row["p_hat_union_bayes"] = float(p_hat_union[i])
                             row["tv_union_bayes"] = float(tv_union[i])
+                        for key, values in extra.items():
+                            row[key] = float(values[i])
                         writer.writerow(row)
 
                 episode_offset += B

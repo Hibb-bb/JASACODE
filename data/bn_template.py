@@ -41,13 +41,16 @@ def compile_template_from_structure(bn: BinaryBayesNet) -> BNTemplate:
 
 
 
+CPT_UPPER = 0.5  # CPT entries P(X=1 | cfg) are Uniform(0, CPT_UPPER)
+
+
 def init_graph_params_uniform(
     template: BNTemplate,
     num_graphs: int,
     seed: int | None = None,
 ) -> List[np.ndarray]:
     """
-    Returns per-node CPT tables for many graphs with i.i.d. Uniform(0,1) entries.
+    Returns per-node CPT tables for many graphs with i.i.d. Uniform(0, CPT_UPPER) entries.
 
     Output:
         p1_list: length = num_nodes
@@ -61,7 +64,7 @@ def init_graph_params_uniform(
     for parents in template.parent_idx:
         k = int(parents.size)
         K = 1 << k
-        p = 0.5 * rng.random(size=(G, K)).astype(np.float64)
+        p = CPT_UPPER * rng.random(size=(G, K)).astype(np.float64)
         p1_list.append(p)
 
     return p1_list

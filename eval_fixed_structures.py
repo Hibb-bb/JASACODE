@@ -45,6 +45,9 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--graph-family", type=str, default=None, choices=["paper", *GRAPH_FAMILIES],
                         help="Graph family to evaluate (default: the checkpoint's training family, "
                              "or paper = tree/chain/general for older checkpoints).")
+    parser.add_argument("--family-bayes", action="store_true",
+                        help="Also report posterior-mean baselines (true parents, union parents) and "
+                             "Bayesian model averaging over the graph family.")
     return parser.parse_args(argv)
 
 
@@ -101,6 +104,8 @@ def main():
 
         evaluate_tv_over_context_with_baselines(
             model, template, p1_list, spec, union_parent_idx=union_parent_idx,
+            family_parent_idx=[tpl.parent_idx for tpl in templates] if args.family_bayes else None,
+            family_true_index=i if args.family_bayes else None,
         )
         print(f"  -> {output_csv}")
 
