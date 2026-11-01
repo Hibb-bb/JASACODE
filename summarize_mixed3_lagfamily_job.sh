@@ -14,7 +14,8 @@
 
 # Tables and figures for train_mixed3_lagfamily_job.sh, per family (disjoint, nested):
 # union_zoom + summary CSVs, the paper-layout 4-panel figure per graph, and the zoom /
-# per-node figures with the union-parents Bayes baseline.
+# per-node figures with the union-parents Bayes baseline. Env LAG_LOSS (tv, default, or ce) picks
+# the config; with ce, the zoom / per-node figures compare it with the TV config.
 # Submit with --dependency=afterany:<training array job>.
 
 set -eo pipefail
@@ -30,7 +31,10 @@ trap 'rm -rf "$TMPDIR"' EXIT
 
 NUM_NODES=7
 SEEDS=(1111 2222 3333)
-CONFIG=theory_tv_bs64_lr1e-3
+LOSS=${LAG_LOSS:-tv}
+case "$LOSS" in tv|ce) ;; *) echo "LAG_LOSS must be tv or ce" >&2; exit 1 ;; esac
+CONFIG=theory_${LOSS}_bs64_lr1e-3
+LOSS_LABEL=$(echo "$LOSS" | tr '[:lower:]' '[:upper:]')
 echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 
 for family in disjoint nested; do
@@ -55,9 +59,16 @@ for family in disjoint nested; do
     python "${PROJECT}/plot_eval_random_dag.py" "${PLOT_ARGS[@]}" || echo "4-panel plot failed for ${family}/${structure}"
   done
 
-  COMPARE_ARGS=(--run "Theory 2L/1H, TV (bs64, lr 1e-3)" "$eval_root"
+  RUN_ARGS=(--run "Theory 2L/1H, ${LOSS_LABEL} (bs64, lr 1e-3)" "$eval_root")
+  TAG="_${family}"
+  if [[ "$LOSS" == ce ]]; then
+    RUN_ARGS=(--run "Theory 2L/1H, TV (bs64, lr 1e-3)" "${family_root}/theory_tv_bs64_lr1e-3/fixed_naive_eval"
+              "${RUN_ARGS[@]}")
+    TAG="_${family}_tv_vs_ce"
+  fi
+  COMPARE_ARGS=("${RUN_ARGS[@]}"
                 --run-prefix mixed --run-suffix ctx500_train20000 --graph-family "$family"
-                --show-union --seeds "${SEEDS[@]}" --output-dir "$family_root" --tag "_${family}"
+                --show-union --seeds "${SEEDS[@]}" --output-dir "$family_root" --tag "$TAG"
                 --title "Mixed ${family} family (7 Nodes), Theorem 4.1 construction")
   echo "Command: $(command -v python) ${PROJECT}/plot_random_dag_compare.py ${COMPARE_ARGS[*]}"
   python "${PROJECT}/plot_random_dag_compare.py" "${COMPARE_ARGS[@]}" || echo "comparison plot failed for ${family}"

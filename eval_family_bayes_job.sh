@@ -4,9 +4,8 @@
 #SBATCH --nodes=1
 #SBATCH --output=/projects/p32626/JASACODE/slurm_log/slurm_eval_family_bayes_%A_%a.out
 #SBATCH --error=/projects/p32626/JASACODE/slurm_log/slurm_eval_family_bayes_%A_%a.err
-#SBATCH --time=03:00:00
-#SBATCH --partition=gengpu
-#SBATCH --gres=gpu:1
+#SBATCH --time=03:30:00
+#SBATCH --partition=short
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
@@ -16,8 +15,10 @@
 # Re-evaluate trained theory-model checkpoints with the posterior-mean baselines and Bayesian
 # model averaging over the training family (eval_fixed_structures.py --family-bayes).
 # Same test episodes as the original evals; outputs go to {config}/family_bayes_eval/ so the
-# original fixed_naive_eval/ results are kept.
+# original fixed_naive_eval/ results are kept. Runs on CPU: the baselines are numpy and the
+# theory model is small.
 #
+# Env FAMILY_BAYES_SET: tv (default) or ce, the loss of the checkpoints below.
 # --array=0-11: config = CONFIGS[idx / 3], seed = {1111, 2222, 3333}[idx % 3].
 
 set -eo pipefail
@@ -31,11 +32,13 @@ export TMP="$TMPDIR" TEMP="$TMPDIR" MPLCONFIGDIR="$TMPDIR/mpl"
 mkdir -p "$TMPDIR"
 trap 'rm -rf "$TMPDIR"' EXIT
 
+LOSS=${FAMILY_BAYES_SET:-tv}
+case "$LOSS" in tv|ce) ;; *) echo "FAMILY_BAYES_SET must be tv or ce" >&2; exit 1 ;; esac
 CONFIGS=(
-  runs/lagfamily_7nodes_50k/disjoint/theory_tv_bs64_lr1e-3
-  runs/lagfamily_7nodes_50k/nested/theory_tv_bs64_lr1e-3
-  runs/hpo/mixed3_7nodes_arch_50k/theory_tv_bs64_lr1e-3
-  runs/hpo/mixed3_7nodes_theory4L_50k/theory_tv_bs64_lr1e-3
+  runs/lagfamily_7nodes_50k/disjoint/theory_${LOSS}_bs64_lr1e-3
+  runs/lagfamily_7nodes_50k/nested/theory_${LOSS}_bs64_lr1e-3
+  runs/hpo/mixed3_7nodes_arch_50k/theory_${LOSS}_bs64_lr1e-3
+  runs/hpo/mixed3_7nodes_theory4L_50k/theory_${LOSS}_bs64_lr1e-3
 )
 SEEDS=(1111 2222 3333)
 idx=$SLURM_ARRAY_TASK_ID

@@ -16,8 +16,9 @@
 # Structure-inference probes: mixed three-graph training on lag-chain families (7 nodes).
 #   disjoint: lag1 / lag2 / lag3 chains, pairwise edge-disjoint
 #   nested:   lag1 ⊂ lag12 ⊂ lag123
-# Model: Theorem 4.1 construction (2 layers, 1 head, width 30, mask -1), TV loss, batch 64,
-# lr 1e-3 (the selected config of the tree/chain/general theory HPO). Everything else as in
+# Model: Theorem 4.1 construction (2 layers, 1 head, width 30, mask -1), batch 64, lr 1e-3 (the
+# selected config of the tree/chain/general theory HPO for both losses). Loss from env LAG_LOSS
+# (tv, the default, or ce). Everything else as in
 # train_mixed3_7node_arch_hpo_job.sh: 500 examples, 50k steps, OLD data loader (--no-worker-seed),
 # checkpoint = best val/tv_true.
 #
@@ -38,7 +39,8 @@ FAMILIES=(disjoint nested)
 SEEDS=(1111 2222 3333)
 NUM_NODES=7
 ARCH=theory
-LOSS=tv
+LOSS=${LAG_LOSS:-tv}
+case "$LOSS" in tv|ce) ;; *) echo "LAG_LOSS must be tv or ce" >&2; exit 1 ;; esac
 BATCH=64
 LR=1e-3
 idx=$SLURM_ARRAY_TASK_ID
