@@ -14,7 +14,7 @@
 
 # Structure-recovery figures from eval_family_bayes_job.sh (plot_structure_inference.py).
 # Env STRUCTURE_PLOT_SET: tv (default; TV checkpoints) or tv_ce (TV and CE side by side, written
-# to *_tv_vs_ce.png).
+# to *_tv_vs_ce.png), or lag_2L_4L (lag families only: 2L/4L x TV/CE, written to *_2L_vs_4L.png).
 # Submit with --dependency=afterany:<eval array job(s)>.
 
 set -eo pipefail
@@ -37,6 +37,24 @@ if [[ "${STRUCTURE_PLOT_SET:-tv}" == tv_ce ]]; then
 fi
 
 LAG=runs/lagfamily_7nodes_50k
+if [[ "${STRUCTURE_PLOT_SET:-tv}" == lag_2L_4L ]]; then
+  for family in disjoint nested; do
+    ARGS=()
+    for spec in "2L theory" "4L theory4L"; do
+      read -r layers prefix <<< "$spec"
+      for loss in tv ce; do
+        ARGS+=(--run "Theory ${layers}/1H, ${loss^^}" "${LAG}/${family}/${prefix}_${loss}_bs64_lr1e-3/family_bayes_eval")
+      done
+    done
+    ARGS+=(--graph-family "$family" --output "${LAG}/${family}/structure_inference_${family}_2L_vs_4L.png"
+           --title "Mixed ${family} family (7 Nodes): structure recovery in context")
+    echo "Command: $(command -v python) ${PROJECT}/plot_structure_inference.py ${ARGS[*]}"
+    python "${PROJECT}/plot_structure_inference.py" "${ARGS[@]}" || echo "plot failed for ${family}"
+  done
+  echo "Done  $(date)"
+  exit 0
+fi
+
 for family in disjoint nested; do
   ARGS=()
   for loss in "${LOSSES[@]}"; do

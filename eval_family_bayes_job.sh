@@ -18,7 +18,8 @@
 # original fixed_naive_eval/ results are kept. Runs on CPU: the baselines are numpy and the
 # theory model is small.
 #
-# Env FAMILY_BAYES_SET: tv (default) or ce, the loss of the checkpoints below.
+# Env FAMILY_BAYES_SET: tv (default) or ce, the loss of the 2L/4L checkpoints below, or lag4L for
+# the 4-layer lag-family checkpoints (TV and CE).
 # --array=0-11: config = CONFIGS[idx / 3], seed = {1111, 2222, 3333}[idx % 3].
 
 set -eo pipefail
@@ -32,14 +33,24 @@ export TMP="$TMPDIR" TEMP="$TMPDIR" MPLCONFIGDIR="$TMPDIR/mpl"
 mkdir -p "$TMPDIR"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-LOSS=${FAMILY_BAYES_SET:-tv}
-case "$LOSS" in tv|ce) ;; *) echo "FAMILY_BAYES_SET must be tv or ce" >&2; exit 1 ;; esac
-CONFIGS=(
-  runs/lagfamily_7nodes_50k/disjoint/theory_${LOSS}_bs64_lr1e-3
-  runs/lagfamily_7nodes_50k/nested/theory_${LOSS}_bs64_lr1e-3
-  runs/hpo/mixed3_7nodes_arch_50k/theory_${LOSS}_bs64_lr1e-3
-  runs/hpo/mixed3_7nodes_theory4L_50k/theory_${LOSS}_bs64_lr1e-3
-)
+SET=${FAMILY_BAYES_SET:-tv}
+case "$SET" in
+  tv|ce)
+    CONFIGS=(
+      runs/lagfamily_7nodes_50k/disjoint/theory_${SET}_bs64_lr1e-3
+      runs/lagfamily_7nodes_50k/nested/theory_${SET}_bs64_lr1e-3
+      runs/hpo/mixed3_7nodes_arch_50k/theory_${SET}_bs64_lr1e-3
+      runs/hpo/mixed3_7nodes_theory4L_50k/theory_${SET}_bs64_lr1e-3
+    ) ;;
+  lag4L)
+    CONFIGS=(
+      runs/lagfamily_7nodes_50k/disjoint/theory4L_tv_bs64_lr1e-3
+      runs/lagfamily_7nodes_50k/disjoint/theory4L_ce_bs64_lr1e-3
+      runs/lagfamily_7nodes_50k/nested/theory4L_tv_bs64_lr1e-3
+      runs/lagfamily_7nodes_50k/nested/theory4L_ce_bs64_lr1e-3
+    ) ;;
+  *) echo "FAMILY_BAYES_SET must be tv, ce or lag4L" >&2; exit 1 ;;
+esac
 SEEDS=(1111 2222 3333)
 idx=$SLURM_ARRAY_TASK_ID
 config=${CONFIGS[$((idx / 3))]}

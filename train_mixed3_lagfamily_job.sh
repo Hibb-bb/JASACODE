@@ -17,8 +17,9 @@
 #   disjoint: lag1 / lag2 / lag3 chains, pairwise edge-disjoint
 #   nested:   lag1 ⊂ lag12 ⊂ lag123
 # Model: Theorem 4.1 construction (2 layers, 1 head, width 30, mask -1), batch 64, lr 1e-3 (the
-# selected config of the tree/chain/general theory HPO for both losses). Loss from env LAG_LOSS
-# (tv, the default, or ce). Everything else as in
+# selected config of the tree/chain/general theory HPO for both losses, 2 and 4 layers). Loss from
+# env LAG_LOSS (tv, the default, or ce); depth from env LAG_LAYERS (2, the default, or e.g. 4, which
+# writes to theory4L_* config directories). Everything else as in
 # train_mixed3_7node_arch_hpo_job.sh: 500 examples, 50k steps, OLD data loader (--no-worker-seed),
 # checkpoint = best val/tv_true.
 #
@@ -41,13 +42,17 @@ NUM_NODES=7
 ARCH=theory
 LOSS=${LAG_LOSS:-tv}
 case "$LOSS" in tv|ce) ;; *) echo "LAG_LOSS must be tv or ce" >&2; exit 1 ;; esac
+LAYERS=${LAG_LAYERS:-2}
+[[ "$LAYERS" =~ ^[0-9]+$ ]] || { echo "LAG_LAYERS must be a positive integer" >&2; exit 1; }
+CONFIG_PREFIX=$ARCH
+[[ "$LAYERS" == 2 ]] || CONFIG_PREFIX=${ARCH}${LAYERS}L
 BATCH=64
 LR=1e-3
 idx=$SLURM_ARRAY_TASK_ID
 family=${FAMILIES[$((idx / 3))]}
 seed=${SEEDS[$((idx % 3))]}
 
-OUTPUT_DIR=runs/lagfamily_7nodes_50k/${family}/${ARCH}_${LOSS}_bs${BATCH}_lr${LR}
+OUTPUT_DIR=runs/lagfamily_7nodes_50k/${family}/${CONFIG_PREFIX}_${LOSS}_bs${BATCH}_lr${LR}
 RUN_NAME=mixed_seed${seed}_ctx500_train20000
 CKPT=${OUTPUT_DIR}/${RUN_NAME}/logs/version_0/checkpoints/best.ckpt
 EVAL_DIR=${OUTPUT_DIR}/fixed_naive_eval/${RUN_NAME}_eval/fixed_structures
@@ -55,6 +60,7 @@ EVAL_DIR=${OUTPUT_DIR}/fixed_naive_eval/${RUN_NAME}_eval/fixed_structures
 TRAIN_ARGS=(
   --graph-family "$family"
   --arch "$ARCH"
+  --num-layers "$LAYERS"
   --loss "$LOSS"
   --batch-size "$BATCH"
   --context-len 500
@@ -84,7 +90,7 @@ EVAL_ARGS=(
 )
 
 echo "=========================================="
-echo "Lag-family mixed training: family=${family} arch=${ARCH} loss=${LOSS} batch=${BATCH} lr=${LR} seed=${seed}"
+echo "Lag-family mixed training: family=${family} arch=${ARCH} layers=${LAYERS} loss=${LOSS} batch=${BATCH} lr=${LR} seed=${seed}"
 echo "Job: ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}  Node: ${SLURM_NODELIST}  Date: $(date)"
 echo "Git commit: ${GIT_COMMIT:-unknown (submit with --export=ALL,GIT_COMMIT=\$(git rev-parse HEAD))}"
 echo "Command: $(command -v python) ${PROJECT}/train_mixed.py ${TRAIN_ARGS[*]}"
