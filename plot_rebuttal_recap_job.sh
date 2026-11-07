@@ -33,8 +33,9 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 /usr/bin/mkdir -p "$TMPDIR" "$OUTPUT_DIR"
 trap '/usr/bin/rm -rf -- "$TMPDIR"' EXIT
 
-COMMIT=$(/usr/bin/git -C "$PROJECT" rev-parse HEAD)
-printf 'Git commit: %s\nSlurm job: %s\n' "$COMMIT" "$SLURM_JOB_ID"
+: "${GIT_COMMIT:?Pass the committed revision through sbatch --export}"
+[[ "$GIT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 2
+printf 'Git commit: %s\nSlurm job: %s\n' "$GIT_COMMIT" "$SLURM_JOB_ID"
 
 MIXED_ARGS=(
   --run 'Theory 2L/1H, TV' "$PROJECT/runs/hpo/mixed3_7nodes_arch_50k/theory_tv_bs64_lr1e-3/fixed_naive_eval"
