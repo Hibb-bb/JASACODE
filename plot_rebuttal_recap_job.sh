@@ -63,7 +63,7 @@ RANDOM_ARGS=(
   --run-prefix rdag --run-suffix 7nodes_p=0.7to1.0_ctx500
   --show-union --union-fully-connected
   --seeds 1111 2222 3333 --num-nodes 7 --zoom-min 50
-  --output-dir "$OUTPUT_DIR" --tag _random_dag_theory_tvce_union
+  --output-dir "$OUTPUT_DIR" --tag _random_dag_theory_tvce_union_diamond
   --title 'Random DAG training (7 Nodes), fixed-graph evaluation, theory 2L: TV vs CE'
 )
 printf 'Command: '

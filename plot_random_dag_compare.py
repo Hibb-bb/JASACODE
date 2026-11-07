@@ -116,7 +116,8 @@ def main():
         for i, label in enumerate(labels):
             d = data[(label, s)]["avg"]
             d = d[d["context_len"] >= args.zoom_min]
-            ax.errorbar(d["context_len"], d["tv_model_mean"], yerr=d["tv_model_std"], marker="o",
+            marker = "D" if "CE" in label.replace(",", " ").upper().split() else "o"
+            ax.errorbar(d["context_len"], d["tv_model_mean"], yerr=d["tv_model_std"], marker=marker,
                         capsize=3, color=ZOOM_RUN_COLORS[i % len(ZOOM_RUN_COLORS)], label=label)
         d = data[(ref, s)]["avg"]
         d = d[d["context_len"] >= args.zoom_min]
