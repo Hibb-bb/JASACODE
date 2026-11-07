@@ -37,6 +37,10 @@ def parse_args():
     p.add_argument("--run-suffix", type=str, default="7nodes_p=0.7to1.0_ctx500")
     p.add_argument("--show-union", action="store_true",
                    help="Also plot the union-of-parents Bayes baseline (evals with --union-parents).")
+    p.add_argument("--union-fully-connected", action="store_true",
+                   help="With --show-union, use the saved Naive baseline as union Bayes. "
+                        "Only use when the training-family union contains every preceding node, "
+                        "as for random-DAG training; these are then identical MLE estimators.")
     p.add_argument("--title", type=str, default=None, help="Zoom figure title.")
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333])
     p.add_argument("--num-nodes", type=int, default=7)
@@ -46,7 +50,10 @@ def parse_args():
     p.add_argument("--zoom-min", type=int, default=50)
     p.add_argument("--output-dir", type=str, required=True)
     p.add_argument("--tag", type=str, default="", help="Suffix for the output file names.")
-    return p.parse_args()
+    args = p.parse_args()
+    if args.union_fully_connected and not args.show_union:
+        p.error("--union-fully-connected requires --show-union")
+    return args
 
 
 def load(run_dir, structure, args):
@@ -56,7 +63,12 @@ def load(run_dir, structure, args):
                 / "fixed_structures" / f"eval_tv_{structure}.csv")
         if not path.exists():
             continue
-        df = pd.read_csv(path, usecols=["context_len", "target_index"] + TV_COLS)
+        csv_cols = [c for c in TV_COLS
+                    if not (args.union_fully_connected and c == "tv_union_bayes")]
+        df = pd.read_csv(path, usecols=["context_len", "target_index"] + csv_cols)
+        if args.union_fully_connected:
+            # Full-parent union and Naive use the same context counts and empty-cell rule.
+            df["tv_union_bayes"] = df["tv_naive"]
         g = df.groupby(["context_len", "target_index"], as_index=False)[TV_COLS].mean()
         g["seed"] = seed
         frames.append(g)
@@ -75,6 +87,11 @@ def main():
     args = parse_args()
     if args.show_union:
         TV_COLS.append("tv_union_bayes")
+    union_label = "Bayes (union parents)"
+    if args.union_fully_connected:
+        union_label = "Bayes (union parents = Naive)"
+        print("Training-family union is fully connected: union Bayes equals Naive. "
+              "Using saved tv_naive values for both curves.")
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, structures = get_graph_family(args.graph_family, args.num_nodes, seed=42)
@@ -108,8 +125,10 @@ def main():
         ax.errorbar(d["context_len"], d["tv_bayes_mean"], yerr=d["tv_bayes_std"], marker="o",
                     capsize=3, color="C2", label="Bayes")
         if args.show_union:
+            union_style = ({"linestyle": "--", "marker": "s", "markerfacecolor": "none",
+                            "markersize": 7} if args.union_fully_connected else {"marker": "o"})
             ax.errorbar(d["context_len"], d["tv_union_bayes_mean"], yerr=d["tv_union_bayes_std"],
-                        marker="o", capsize=3, color="C3", label="Bayes (union parents)")
+                        capsize=3, color="C3", label=union_label, **union_style)
         ax.set_title(structure_title(s))
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
@@ -142,7 +161,7 @@ def main():
         if args.show_union:
             for j, uv in enumerate(d["tv_union_bayes_mean"]):
                 ax.hlines(uv, j - 0.45, j + 0.45, colors="C3", linestyles="-.", linewidth=1.8,
-                          label="Bayes (union parents)" if j == 0 else None)
+                          label=union_label if j == 0 else None)
         ax.set_xticks(nodes)
         ax.set_xticklabels([f"n{t}" for t in nodes])
         ax.set_title(structure_title(s))

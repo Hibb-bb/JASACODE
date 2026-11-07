@@ -15,6 +15,7 @@
 # Random DAG: theory 2L x TV/CE evaluated on fixed tree/chain/general graphs.
 # There are no random-DAG 4L theory runs in this comparison.
 # The existing disjoint/nested 2L/4L x TV/CE figures are already complete.
+# Pass --random-only to update just the random-DAG figures.
 
 set -euo pipefail
 PROJECT=/gpfs/projects/p32626/JASACODE
@@ -25,7 +26,9 @@ cd "$PROJECT"
 
 : "${SLURM_JOB_ID:?Submit this script with sbatch}"
 [[ "$SLURM_JOB_ID" =~ ^[0-9]+$ ]] || exit 2
-[[ $# -eq 0 ]] || exit 2
+if [[ $# -ne 0 ]]; then
+  [[ $# -eq 1 && "$1" == --random-only ]] || exit 2
+fi
 
 export TMPDIR="$PROJECT/.tmp/rebuttal-recap-$SLURM_JOB_ID"
 export TMP="$TMPDIR" TEMP="$TMPDIR" MPLCONFIGDIR="$TMPDIR/mpl"
@@ -37,6 +40,7 @@ trap '/usr/bin/rm -rf -- "$TMPDIR"' EXIT
 [[ "$GIT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 2
 printf 'Git commit: %s\nSlurm job: %s\n' "$GIT_COMMIT" "$SLURM_JOB_ID"
 
+if [[ $# -eq 0 ]]; then
 MIXED_ARGS=(
   --run 'Theory 2L/1H, TV' "$PROJECT/runs/hpo/mixed3_7nodes_arch_50k/theory_tv_bs64_lr1e-3/fixed_naive_eval"
   --run 'Theory 2L/1H, CE' "$PROJECT/runs/hpo/mixed3_7nodes_arch_50k/theory_ce_bs64_lr1e-3/fixed_naive_eval"
@@ -51,13 +55,15 @@ printf 'Command: '
 printf '%q ' /usr/bin/timeout 600 "$PYTHON_EXE" "$PLOT_SCRIPT" "${MIXED_ARGS[@]}"
 printf '\n'
 /usr/bin/timeout 600 "$PYTHON_EXE" "$PLOT_SCRIPT" "${MIXED_ARGS[@]}"
+fi
 
 RANDOM_ARGS=(
   --run 'Theory 2L/1H, TV' "$PROJECT/runs/hpo/random_dag_7nodes_dense_50k/theory_tv_bs64_lr1e-3"
   --run 'Theory 2L/1H, CE' "$PROJECT/runs/hpo/random_dag_7nodes_dense_50k/theory_ce_bs64_lr1e-3"
   --run-prefix rdag --run-suffix 7nodes_p=0.7to1.0_ctx500
+  --show-union --union-fully-connected
   --seeds 1111 2222 3333 --num-nodes 7 --zoom-min 50
-  --output-dir "$OUTPUT_DIR" --tag _random_dag_theory_tvce
+  --output-dir "$OUTPUT_DIR" --tag _random_dag_theory_tvce_union
   --title 'Random DAG training (7 Nodes), fixed-graph evaluation, theory 2L: TV vs CE'
 )
 printf 'Command: '
