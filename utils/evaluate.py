@@ -27,6 +27,7 @@ class EvalSpec:
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
     infer_batch_size: int = 512
     mask_value: int = 0  # fill value for hidden entries in the model input; must match training
+    summary_only: bool = False  # save mean TV per context/node instead of per-episode predictions
 
 
 def _compute_parent_cfg(
@@ -325,6 +326,10 @@ def evaluate_tv_over_context_with_baselines(
         if family_true_index is not None:
             fieldnames += ["post_true"]
 
+    summary_cols = [key for key in fieldnames if key.startswith("tv_")]
+    if spec.summary_only:
+        fieldnames = ["context_len", "target_index", "num_episodes"] + summary_cols
+
     with out_path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
@@ -333,6 +338,8 @@ def evaluate_tv_over_context_with_baselines(
             L = int(m) + 1
             remaining = int(spec.num_episodes)
             episode_offset = 0
+            sums = {key: np.zeros(N, dtype=np.float64) for key in summary_cols}
+            counts = np.zeros(N, dtype=np.int64)
 
             while remaining > 0:
                 B = min(remaining, spec.infer_batch_size)
@@ -390,6 +397,16 @@ def evaluate_tv_over_context_with_baselines(
                         if family_true_index is not None:
                             extra["post_true"] = post[:, family_true_index]
 
+                    if spec.summary_only:
+                        values = {"tv_model": tv_model, "tv_naive": tv_naive, "tv_bayes": tv_bayes}
+                        if union_parent_idx is not None:
+                            values["tv_union_bayes"] = tv_union
+                        values.update({key: value for key, value in extra.items() if key.startswith("tv_")})
+                        for key in summary_cols:
+                            sums[key][t] += np.sum(values[key], dtype=np.float64)
+                        counts[t] += B
+                        continue
+
                     for i in range(B):
                         row = {
                             "context_len": int(m),
@@ -414,6 +431,14 @@ def evaluate_tv_over_context_with_baselines(
 
                 episode_offset += B
                 remaining -= B
+
+            if spec.summary_only:
+                for t in range(N):
+                    if counts[t] != spec.num_episodes or counts[t] == 0:
+                        raise BNError("Incomplete compact evaluation")
+                    writer.writerow({"context_len": int(m), "target_index": t,
+                                     "num_episodes": int(counts[t]),
+                                     **{key: sums[key][t] / counts[t] for key in summary_cols}})
 
 
 def evaluate_tv_over_context(

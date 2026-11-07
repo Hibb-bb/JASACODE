@@ -160,6 +160,8 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Skip the built-in post-training evaluation and plots.",
     )
+    parser.add_argument("--no-progress-bar", action="store_true",
+                        help="Keep Slurm logs small; CSV training/validation logging is unchanged.")
     parser.add_argument(
         "--output-dir",
         type=str,
@@ -660,6 +662,7 @@ def main():
 
     trainer = Trainer(
         callbacks=[ckpt_cb],
+        enable_progress_bar=not args.no_progress_bar,
         max_steps=args.train_step,
         accelerator="auto",
         devices="auto",

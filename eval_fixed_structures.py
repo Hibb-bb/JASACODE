@@ -48,6 +48,8 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--family-bayes", action="store_true",
                         help="Also report posterior-mean baselines (true parents, union parents) and "
                              "Bayesian model averaging over the graph family.")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="Save per-context/node mean TV and episode counts, using the same evaluation draws.")
     return parser.parse_args(argv)
 
 
@@ -100,6 +102,7 @@ def main():
             device=device,
             infer_batch_size=args.batch_size,
             mask_value=mask_value,
+            summary_only=args.summary_only,
         )
 
         evaluate_tv_over_context_with_baselines(
