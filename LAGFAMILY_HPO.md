@@ -100,3 +100,9 @@ selection tables, per-seed evaluation, four validation plots, and updated zoom
 and per-node figures for **all three** families: mixed, disjoint and nested.
 Each figure compares theory 2L/4L and GPT-2 12L, TV/CE, over three seeds, with
 Naive, true-parent and union-parent baselines. CE uses diamonds and TV circles.
+
+The November 8 figure-format requirement also adds the paper's full 2x2 panels
+for every model/loss and every graph in all three families, under `paper_layout/`
+in the GPT-2 output root. These supplement the zoom/per-node comparisons. Their
+data are read from the completed or newly selected configurations; no training
+is repeated for this plotting update.

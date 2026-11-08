@@ -47,7 +47,15 @@ parser.add_argument("--title", type=str, default=None,
                     help="Override the figure title")
 parser.add_argument("--show-union", action="store_true",
                     help="Add the union-of-parents Bayesian line to panel (d)")
+parser.add_argument("--union-fully-connected", action="store_true",
+                    help="Random training-family union equals Naive; use its saved values.")
+parser.add_argument("--model-marker", choices=["o", "D"], default="o",
+                    help="Use diamonds for CE and circles for TV.")
+parser.add_argument("--figure-dir", type=str, default=None,
+                    help="Optional separate figure directory; evaluation sources remain in --output-dir.")
 args = parser.parse_args()
+if args.union_fully_connected and not args.show_union:
+    parser.error("--union-fully-connected requires --show-union")
 
 
 # ── Style ───────────────────────────────────────────────────────────────
@@ -99,6 +107,8 @@ for seed in SEEDS:
             continue
         df = pd.read_csv(csv_path)
 
+    if args.union_fully_connected:
+        df[UNION_COL] = df["tv_naive"]
     # Aggregate per (context_len, target_index) for this seed (mean over episodes/DAGs)
     seed_cols = BASE_COLS + ([UNION_COL] if args.show_union and UNION_COL in df.columns else [])
     seed_vals = (
@@ -162,7 +172,7 @@ fig, axes = plt.subplots(
 )
 
 
-def plot_panel(ax, agg_df, value_mean_col, value_std_col, title, show_legend=True):
+def plot_panel(ax, agg_df, value_mean_col, value_std_col, title, show_legend=True, marker="o"):
     """Plot one panel: one line per target_index with error bars (std)."""
     for i, target_idx in enumerate(target_indices):
         sub = agg_df[agg_df["target_index"] == target_idx].sort_values("num_examples")
@@ -173,7 +183,7 @@ def plot_panel(ax, agg_df, value_mean_col, value_std_col, title, show_legend=Tru
             yerr = None
         ax.errorbar(
             x, y, yerr=yerr,
-            marker="o", label=f"Node {target_idx}" if show_legend else None,
+            marker=marker, label=f"Node {target_idx}" if show_legend else None,
             color=target_colors[i], alpha=0.7,
             capsize=3, capthick=1,
         )
@@ -187,7 +197,8 @@ def plot_panel(ax, agg_df, value_mean_col, value_std_col, title, show_legend=Tru
 
 
 # (a) Transformer per-node
-plot_panel(axes[0, 0], agg, "tv_model_mean", "tv_model_std", "Transformer", show_legend=True)
+plot_panel(axes[0, 0], agg, "tv_model_mean", "tv_model_std", "Transformer", show_legend=True,
+           marker=args.model_marker)
 axes[0, 0].set_xlabel("")
 
 # (b) Bayesian per-node
@@ -204,7 +215,7 @@ for col, label in [
     ("tv_model", "Transformer"),
     ("tv_naive", "Naive"),
     ("tv_bayes", "Bayes"),
-    (UNION_COL, "Bayes (union parents)"),
+    (UNION_COL, "Union parents = Naive" if args.union_fully_connected else "Bayes (union parents)"),
 ]:
     if col not in value_cols:
         continue
@@ -214,11 +225,14 @@ for col, label in [
     yerr = sub[f"{col}_std"].values
     if np.any(np.isnan(yerr)):
         yerr = None
-    ax_tr.errorbar(x, y, yerr=yerr, marker="o", label=label, capsize=3, capthick=1)
+    style = {"marker": args.model_marker if col == "tv_model" else "o"}
+    if col == UNION_COL and args.union_fully_connected:
+        style = {"marker": "s", "markerfacecolor": "none", "linestyle": "--"}
+    ax_tr.errorbar(x, y, yerr=yerr, label=label, capsize=3, capthick=1, **style)
 ax_tr.set_title("Averaged Across Nodes")
 ax_tr.set_ylabel("")
 ax_tr.grid(True, alpha=0.3)
-ax_tr.legend(fontsize=14, loc="upper right")
+ax_tr.legend(fontsize=11 if show_union else 14, loc="upper right")
 
 # Panel labels
 for ax, label in zip(axes.flat, ["(a)", "(b)", "(c)", "(d)"]):
@@ -238,10 +252,11 @@ fig.suptitle(title_str, fontsize=font_size + 6, y=0.90)
 fig.tight_layout(rect=[0, 0, 1, 0.96])
 
 # Output path
+figure_dir = Path(args.figure_dir or args.output_dir)
 if args.eval_type == "random_dags":
-    out_path = Path(args.output_dir) / "final_eval_random_dags.png"
+    out_path = figure_dir / "final_eval_random_dags.png"
 else:
-    out_path = Path(args.output_dir) / f"final_eval_fixed_{args.structure}.png"
+    out_path = figure_dir / f"final_eval_fixed_{args.structure}.png"
 
 out_path.parent.mkdir(parents=True, exist_ok=True)
 plt.savefig(out_path, dpi=600, bbox_inches="tight")

@@ -32,6 +32,7 @@ def parse_args():
     p.add_argument("--seeds", type=int, nargs="+", default=[1111, 2222, 3333])
     p.add_argument("--select-seed", type=int, default=1111)
     p.add_argument("--context-len", type=int, default=500)
+    p.add_argument("--num-nodes", type=int, default=7)
     return p.parse_args()
 
 
@@ -89,7 +90,7 @@ def main():
     ax.set_xticks(np.arange(len(TEST_SETS)))
     ax.set_xticklabels([t for _, t in TEST_SETS], fontsize=12)
     ax.set_ylabel(f"TV distance at {args.context_len} examples", fontsize=12)
-    ax.set_title("Random-DAG training (7 nodes, dense, 50k steps): best config per model and loss", fontsize=13)
+    ax.set_title(f"Random-DAG training ({args.num_nodes} nodes, dense, 50k steps): best config per model and loss", fontsize=13)
     ax.legend(fontsize=8.5, loc="upper left", bbox_to_anchor=(1.01, 1.0))
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()

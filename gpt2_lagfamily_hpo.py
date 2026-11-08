@@ -200,6 +200,18 @@ def report():
                     "--title", f"Mixed {tag} (7 Nodes), HPO: theory 2L/4L and GPT-2 12L, TV/CE"]
         print("Command: " + shlex.join(command), flush=True)
         subprocess.run(command, check=True, cwd=PROJECT, timeout=900)
+        graphs = ("chain", "tree", "general") if family == "paper" else theory.structures(family)
+        for index, (label, path) in enumerate(runs):
+            for graph in graphs:
+                panel = [theory.PYTHON, str(PROJECT / "plot_eval_random_dag.py"),
+                         "--output-dir", str(path), "--figure-dir", str(ROOT / "paper_layout" / tag / f"model_{index}"),
+                         "--run-prefix", "mixed", "--run-suffix", "ctx500_train20000",
+                         "--num-nodes", "7", "--seeds", "1111", "2222", "3333",
+                         "--eval-type", "fixed", "--structure", graph, "--show-union",
+                         "--model-marker", "D" if "CE" in label else "o",
+                         "--title", f"{tag}, 7 nodes\n{label}: {graph}"]
+                print("Command: " + shlex.join(panel), flush=True)
+                subprocess.run(panel, check=True, cwd=PROJECT, timeout=900)
     print("Done: " + str(ROOT), flush=True)
 
 

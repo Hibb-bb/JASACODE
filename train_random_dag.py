@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import itertools
+import json
 from typing import Optional
 import os
 
@@ -106,6 +107,18 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
                         help="Number of test graph instances per fixed structure.")
     parser.add_argument("--num-eval-dags", type=int, default=20,
                         help="Number of random DAGs to evaluate on.")
+    parser.add_argument("--skip-eval", action="store_true",
+                        help="Train/checkpoint only; evaluate selected HPO settings later.")
+    parser.add_argument("--eval-checkpoint", type=str, default=None,
+                        help="Evaluate this checkpoint without training; pass its original seed and setup.")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="Save per-context/node mean TV and counts rather than individual predictions.")
+    parser.add_argument("--eval-context-lens", type=int, nargs="+",
+                        default=[1, 2, 5, 10, 20, 50, 100, 200, 300, 400, 500])
+    parser.add_argument("--eval-batch-size", type=int, default=512)
+    parser.add_argument("--union-fully-connected", action="store_true",
+                        help="Evaluate the random training-family union (all preceding nodes).")
+    parser.add_argument("--no-progress-bar", action="store_true")
 
     # Output / misc
     parser.add_argument("--output-dir", type=str, default="outputs_random_dag",
@@ -116,6 +129,10 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
                         help="Path to checkpoint to resume training from.")
 
     args = parser.parse_args(argv)
+    if args.eval_checkpoint and args.skip_eval:
+        parser.error("--eval-checkpoint and --skip-eval are mutually exclusive")
+    if args.union_fully_connected and args.graph_family != "random":
+        parser.error("--union-fully-connected is for the random-DAG family only")
 
     is_theory = args.arch == "theory"
     if args.num_layers is None:
@@ -184,15 +201,17 @@ def evaluate_on_fixed_structures(args, model, run_dir, named_templates=None):
 
         output_csv = os.path.join(eval_dir, f"eval_tv_{name}.csv")
         eval_spec = EvalSpec(
-            context_lens=[1, 2, 5, 10, 20, 50, 100, 200, 300, 400, 500],
+            context_lens=args.eval_context_lens,
             num_episodes=args.test_size,
             seed=123,
             output_csv=output_csv,
             device="cuda" if torch.cuda.is_available() else "cpu",
-            infer_batch_size=512,
+            infer_batch_size=args.eval_batch_size,
             mask_value=args.mask_value,
+            summary_only=args.summary_only,
         )
-        evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec)
+        union = [np.arange(j, dtype=np.int64) for j in range(args.num_nodes)] if args.union_fully_connected else None
+        evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec, union_parent_idx=union)
         print(f"  -> {output_csv}")
 
     return eval_dir
@@ -233,15 +252,17 @@ def evaluate_on_random_dags(args, model, run_dir):
 
         output_csv = os.path.join(eval_dir, f"eval_tv_dag{dag_idx}_p{p_edge:.2f}.csv")
         eval_spec = EvalSpec(
-            context_lens=[1, 2, 5, 10, 20, 50, 100, 200, 300, 400, 500],
+            context_lens=args.eval_context_lens,
             num_episodes=args.test_size,
             seed=123,
             output_csv=output_csv,
             device="cuda" if torch.cuda.is_available() else "cpu",
-            infer_batch_size=512,
+            infer_batch_size=args.eval_batch_size,
             mask_value=args.mask_value,
+            summary_only=args.summary_only,
         )
-        evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec)
+        union = [np.arange(j, dtype=np.int64) for j in range(N)] if args.union_fully_connected else None
+        evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec, union_parent_idx=union)
         print(f"  -> {output_csv}")
 
     return eval_dir
@@ -276,6 +297,31 @@ def main():
     print(f"  Connectivity guarantee: {ensure_connected}")
 
     pl.seed_everything(args.seed, workers=False)
+
+    context_str = str(args.context_len) if args.context_len is not None else f"{args.min_context_len}to{args.max_context_len}"
+    if family_templates is not None:
+        run_name = f"comp_seed{args.seed}_{N}nodes_ctx{context_str}"
+    else:
+        conn_tag = "" if ensure_connected else "_noconn"
+        run_name = f"rdag_seed{args.seed}_{N}nodes_{edge_str}_ctx{context_str}{conn_tag}"
+    run_dir = os.path.join(args.output_dir, run_name)
+
+    if args.eval_checkpoint:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        lit = ICLLightningModule.load_from_checkpoint(args.eval_checkpoint, map_location=device)
+        expected = {"input_dim": N + 1, "arch": args.arch, "n_layer": args.num_layers,
+                    "n_head": args.n_head, "n_embd": args.n_embd,
+                    "loss_type": "l1" if args.loss == "tv" else "ce"}
+        for key, value in expected.items():
+            if lit.hparams.get(key) != value:
+                raise ValueError(f"Checkpoint {key} does not match requested evaluation")
+        args.mask_value = int(lit.hparams.get("mask_value", args.mask_value))
+        trained_model = lit.model.to(device).eval()
+        if family_templates is None:
+            evaluate_on_random_dags(args, trained_model, run_dir)
+        evaluate_on_fixed_structures(args, trained_model, run_dir, named_templates=family_templates)
+        print(f"Evaluation complete: {run_dir}_eval")
+        return
 
     # ---- Build batch spec
     print("Creating batch specification...")
@@ -350,21 +396,15 @@ def main():
         dropout=args.dropout,
         max_seq_len=max_seq_len,
         disable_causal=True,
+        mask_value=args.mask_value,
+        graph_family=args.graph_family,
     )
 
     # ---- Logging + Trainer
-    if args.context_len is not None:
-        context_str = str(args.context_len)
-    else:
-        context_str = f"{args.min_context_len}to{args.max_context_len}"
-
-    if family_templates is not None:
-        run_name = f"comp_seed{args.seed}_{N}nodes_ctx{context_str}"
-    else:
-        conn_tag = "" if ensure_connected else "_noconn"
-        run_name = f"rdag_seed{args.seed}_{N}nodes_{edge_str}_ctx{context_str}{conn_tag}"
-    run_dir = os.path.join(args.output_dir, run_name)
     os.makedirs(run_dir, exist_ok=True)
+    with open(os.path.join(run_dir, "training_protocol.json"), "w") as handle:
+        json.dump({"git_commit": os.environ.get("GIT_COMMIT"), "args": vars(args)}, handle, indent=2)
+        handle.write("\n")
 
     logger = CSVLogger(save_dir=run_dir, name="logs")
     val_loader = None
@@ -393,6 +433,7 @@ def main():
         logger=logger,
         log_every_n_steps=100,
         enable_checkpointing=True,
+        enable_progress_bar=not args.no_progress_bar,
         default_root_dir=run_dir,
         gradient_clip_val=1.0,
     )
@@ -425,6 +466,9 @@ def main():
     best_ckpt_path = ckpt_cb.best_model_path
     print(f"  Best checkpoint: {best_ckpt_path}")
     print(f"  Best {ckpt_cb.monitor}: {ckpt_cb.best_model_score:.6f}")
+    if args.skip_eval:
+        print("Evaluation deferred until HPO selection.")
+        return
 
     lit_best = ICLLightningModule.load_from_checkpoint(best_ckpt_path)
     trained_model = lit_best.model
