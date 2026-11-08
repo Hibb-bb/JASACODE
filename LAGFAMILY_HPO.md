@@ -64,3 +64,39 @@ whether to extend training.
 Incomplete runs are rejected rather than silently reused. Failed dependencies
 prevent selection/reporting on a partial grid. Existing output directories are
 not overwritten with a second training run.
+
+## GPT-2 12-layer extension (November 8, 2026)
+
+The user requested the missing paper-code GPT-2 baseline for both lag families.
+This extension uses 12 layers, 8 heads, width 256, dropout 0.1 and mask 0, matching
+the completed mixed tree/chain/general GPT-2 HPO. All other fixed protocol choices
+above are retained, including the original shared-worker data seed, validation
+schedule, learning-rate/batch grid, and compact evaluation. Each loss is selected
+independently by seed-1111 validation TV.
+
+`gpt2_lagfamily_hpo.py` and the two `gpt2_lagfamily` job scripts write separately
+to `runs/hpo/lagfamily_gpt2_7nodes_50k/`. They do not repeat the mixed-family
+trainings or change the completed theory-model outputs. There are 24 first-stage
+trainings and 8 additional trainings for seeds 2222/3333. Stage 2 evaluates all
+12 selected runs, reusing the four seed-1111 checkpoints. At most eight GPUs
+run concurrently. Each GPU task has an eight-hour wall limit; training and
+evaluation subprocesses have six-hour and ninety-minute limits respectively.
+
+Submit this dependency chain with the committed revision in `GIT_COMMIT`:
+
+1. `gpt2_lagfamily_hpo_cpu_job.sh prepare`: audit existing comparison data and
+   verify at least 8 GiB free storage.
+2. `train_gpt2_lagfamily_hpo_job.sh smoke`: single GPU, four 20-step checks,
+   checkpoint reloads and compact evaluations with the union-parent baseline.
+   Use a 90-minute job limit; its owned temporary outputs are removed on exit.
+3. `train_gpt2_lagfamily_hpo_job.sh stage1`, array `0-23%8`.
+4. `gpt2_lagfamily_hpo_cpu_job.sh select`.
+5. `train_gpt2_lagfamily_hpo_job.sh stage2`, array `0-11%8`.
+6. `gpt2_lagfamily_hpo_cpu_job.sh report`.
+
+Every dependency is `afterok`; invalid dependencies are cancelled. Jobs do not
+send email. No recurring status watcher is started. The final report includes
+selection tables, per-seed evaluation, four validation plots, and updated zoom
+and per-node figures for **all three** families: mixed, disjoint and nested.
+Each figure compares theory 2L/4L and GPT-2 12L, TV/CE, over three seeds, with
+Naive, true-parent and union-parent baselines. CE uses diamonds and TV circles.

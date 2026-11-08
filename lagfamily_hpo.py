@@ -51,19 +51,26 @@ def structures(family):
     return ("lag1", "lag2", "lag3") if family == "disjoint" else ("lag1", "lag12", "lag123")
 
 
-def inspect_training(cfg, seed, family, layers, loss, lr):
+def inspect_training(cfg, seed, family, layers, loss, lr, arch="theory"):
     log = cfg / run_name(seed) / "logs/version_0"
     if not (log / "checkpoints/best.ckpt").is_file():
         raise ValueError(f"Missing checkpoint: {log}")
     hp = yaml.safe_load((log / "hparams.yaml").read_text())
-    expected = {"arch": "theory", "graph_family": family, "n_layer": layers,
-                "n_head": 1, "n_embd": 30, "mask_value": -1, "dropout": 0.0,
+    if arch not in ("theory", "gpt2"):
+        raise ValueError(f"Unsupported architecture: {arch}")
+    theory = arch == "theory"
+    expected = {"arch": arch, "graph_family": family, "n_layer": layers,
+                "n_head": 1 if theory else 8, "n_embd": 30 if theory else 256,
+                "mask_value": -1 if theory else 0, "dropout": 0.0 if theory else 0.1,
+                "input_dim": 8, "disable_causal": True,
                 "max_steps": 50000, "max_seq_len": 501, "init_lr": float(lr),
                 "warmup_steps": 2000, "min_lr": 1e-6, "weight_decay": 0.01,
                 "loss_type": "l1" if loss == "tv" else "ce"}
     for key, value in expected.items():
-        if hp.get(key) != value:
-            raise ValueError(f"{log}: {key}={hp.get(key)!r}, expected {value!r}")
+        # Older mixed paper-family checkpoints predate the graph_family field.
+        actual = hp.get(key, "paper" if key == "graph_family" else None)
+        if actual != value:
+            raise ValueError(f"{log}: {key}={actual!r}, expected {value!r}")
     df = pd.read_csv(log / "metrics.csv")
     val = df.loc[df["val/tv_true"].notna(), ["step", "val/tv_true"]].copy()
     val["step"] += 1
