@@ -21,6 +21,7 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
+from utils.kl_metrics import plotting_metric
 
 
 parser = argparse.ArgumentParser(
@@ -53,7 +54,9 @@ parser.add_argument("--model-marker", choices=["o", "D"], default="o",
                     help="Use diamonds for CE and circles for TV.")
 parser.add_argument("--figure-dir", type=str, default=None,
                     help="Optional separate figure directory; evaluation sources remain in --output-dir.")
+parser.add_argument("--metric", choices=["tv", "kl"], default="tv")
 args = parser.parse_args()
+metric_label = "KL Divergence (nats)" if args.metric == "kl" else "TV Distance"
 if args.union_fully_connected and not args.show_union:
     parser.error("--union-fully-connected requires --show-union")
 
@@ -107,6 +110,7 @@ for seed in SEEDS:
             continue
         df = pd.read_csv(csv_path)
 
+    df = plotting_metric(df, args.metric)
     if args.union_fully_connected:
         df[UNION_COL] = df["tv_naive"]
     # Aggregate per (context_len, target_index) for this seed (mean over episodes/DAGs)
@@ -189,7 +193,7 @@ def plot_panel(ax, agg_df, value_mean_col, value_std_col, title, show_legend=Tru
         )
     ax.set_title(title)
     ax.set_xlabel("Number of Examples")
-    ax.set_ylabel("TV Distance")
+    ax.set_ylabel(metric_label)
     ax.grid(True, alpha=0.3)
     if show_legend:
         ncol = 2 if n_targets > 7 else 1
@@ -259,6 +263,9 @@ else:
     out_path = figure_dir / f"final_eval_fixed_{args.structure}.png"
 
 out_path.parent.mkdir(parents=True, exist_ok=True)
+if args.metric == "kl":
+    out_path = out_path.with_name(out_path.stem + "_kl.png")
+    fig.text(0.5, 0.002, "KL(reference || prediction); clip 1e-6; undefined predictions: uniform", ha="center", fontsize=9)
 plt.savefig(out_path, dpi=600, bbox_inches="tight")
 plt.close()
 print(f"Saved: {out_path}")

@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from data import GRAPH_FAMILIES, get_graph_family, structure_title
+from utils.kl_metrics import plotting_metric
 
 TV_COLS = ["tv_model", "tv_naive", "tv_bayes"]
 COLORS = ["#7f7f7f", "#1f77b4", "#d62728", "#ff9896", "#aec7e8", "#9467bd"]
@@ -50,6 +51,7 @@ def parse_args():
     p.add_argument("--zoom-min", type=int, default=50)
     p.add_argument("--output-dir", type=str, required=True)
     p.add_argument("--tag", type=str, default="", help="Suffix for the output file names.")
+    p.add_argument("--metric", choices=["tv", "kl"], default="tv")
     args = p.parse_args()
     if args.union_fully_connected and not args.show_union:
         p.error("--union-fully-connected requires --show-union")
@@ -65,7 +67,8 @@ def load(run_dir, structure, args):
             continue
         csv_cols = [c for c in TV_COLS
                     if not (args.union_fully_connected and c == "tv_union_bayes")]
-        df = pd.read_csv(path, usecols=["context_len", "target_index"] + csv_cols)
+        df = pd.read_csv(path) if args.metric == "kl" else pd.read_csv(path, usecols=["context_len", "target_index"] + csv_cols)
+        df = plotting_metric(df, args.metric)
         if args.union_fully_connected:
             # Full-parent union and Naive use the same context counts and empty-cell rule.
             df["tv_union_bayes"] = df["tv_naive"]
@@ -85,6 +88,9 @@ def summarize(per_seed, by):
 
 def main():
     args = parse_args()
+    metric_label = "KL Divergence (nats)" if args.metric == "kl" else "TV Distance"
+    if args.metric == "kl":
+        args.tag += "_kl"
     if args.show_union:
         TV_COLS.append("tv_union_bayes")
     union_label = "Bayes (union parents)"
@@ -133,10 +139,12 @@ def main():
         ax.set_title(structure_title(s))
         ax.set_xlabel("Number of Examples")
         ax.grid(True, alpha=0.3)
-    axes[0].set_ylabel("TV Distance (avg over nodes)")
+    axes[0].set_ylabel(f"{metric_label} (avg over nodes)")
     axes[0].legend(fontsize=11)
     fig.suptitle(args.title or f"Random DAG ({args.num_nodes} Nodes), {args.zoom_min}+ examples")
     fig.tight_layout()
+    if args.metric == "kl":
+        fig.text(.5, .002, "KL(reference || prediction); clip 1e-6; undefined predictions: uniform", ha="center", fontsize=8)
     zoom_path = out_dir / f"compare_zoom_{args.num_nodes}nodes{args.tag}.png"
     fig.savefig(zoom_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -168,9 +176,9 @@ def main():
         ax.set_title(structure_title(s))
         ax.set_xlabel("Node (code column index)")
         ax.grid(axis="y", alpha=0.3)
-    axes[0].set_ylabel(f"TV Distance at {args.context_len} examples")
+    axes[0].set_ylabel(f"{metric_label} at {args.context_len} examples")
     axes[-1].legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.02, 1.0))
-    fig.suptitle(f"Per-node TV at {args.context_len} examples (mean ± std over seeds)")
+    fig.suptitle(f"Per-node {metric_label} at {args.context_len} examples (mean ± std over seeds)")
     fig.tight_layout()
     node_path = out_dir / f"compare_per_node_{args.num_nodes}nodes{args.tag}.png"
     fig.savefig(node_path, dpi=200, bbox_inches="tight")

@@ -50,6 +50,7 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
                              "Bayesian model averaging over the graph family.")
     parser.add_argument("--summary-only", action="store_true",
                         help="Save per-context/node mean TV and episode counts, using the same evaluation draws.")
+    parser.add_argument("--include-kl", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -103,6 +104,7 @@ def main():
             infer_batch_size=args.batch_size,
             mask_value=mask_value,
             summary_only=args.summary_only,
+            include_kl=args.include_kl,
         )
 
         evaluate_tv_over_context_with_baselines(

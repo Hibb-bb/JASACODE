@@ -119,6 +119,7 @@ def get_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--union-fully-connected", action="store_true",
                         help="Evaluate the random training-family union (all preceding nodes).")
     parser.add_argument("--no-progress-bar", action="store_true")
+    parser.add_argument("--include-kl", action="store_true")
 
     # Output / misc
     parser.add_argument("--output-dir", type=str, default="outputs_random_dag",
@@ -209,6 +210,7 @@ def evaluate_on_fixed_structures(args, model, run_dir, named_templates=None):
             infer_batch_size=args.eval_batch_size,
             mask_value=args.mask_value,
             summary_only=args.summary_only,
+            include_kl=getattr(args, "include_kl", False),
         )
         union = [np.arange(j, dtype=np.int64) for j in range(args.num_nodes)] if args.union_fully_connected else None
         evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec, union_parent_idx=union)
@@ -260,6 +262,7 @@ def evaluate_on_random_dags(args, model, run_dir):
             infer_batch_size=args.eval_batch_size,
             mask_value=args.mask_value,
             summary_only=args.summary_only,
+            include_kl=getattr(args, "include_kl", False),
         )
         union = [np.arange(j, dtype=np.int64) for j in range(N)] if args.union_fully_connected else None
         evaluate_tv_over_context_with_baselines(model, template, p1_list, eval_spec, union_parent_idx=union)

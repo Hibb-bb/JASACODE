@@ -11,6 +11,7 @@ import torch
 from data.bn_template import BNTemplate, CPT_UPPER
 from data.multigraph_sampler import sample_many_graphs
 from data.binary_bn import BNError
+from .kl_metrics import binary_kl_metrics
 
 # Midpoint grid on (0, CPT_UPPER) for posterior integrals under the Uniform(0, CPT_UPPER) CPT prior.
 _P_GRID = (np.arange(1000) + 0.5) * (CPT_UPPER / 1000)
@@ -28,6 +29,7 @@ class EvalSpec:
     infer_batch_size: int = 512
     mask_value: int = 0  # fill value for hidden entries in the model input; must match training
     summary_only: bool = False  # save mean TV per context/node instead of per-episode predictions
+    include_kl: bool = False
 
 
 def _compute_parent_cfg(
@@ -326,7 +328,11 @@ def evaluate_tv_over_context_with_baselines(
         if family_true_index is not None:
             fieldnames += ["post_true"]
 
-    summary_cols = [key for key in fieldnames if key.startswith("tv_")]
+    if spec.include_kl:
+        names = ["model", "naive", "bayes"] + (["union_bayes"] if union_parent_idx is not None else [])
+        fieldnames += [f"{prefix}{name}" for name in names
+                       for prefix in ("kl_", "kl_uniform_", "kl_clipped_")]
+    summary_cols = [key for key in fieldnames if key.startswith(("tv_", "kl_"))]
     if spec.summary_only:
         fieldnames = ["context_len", "target_index", "num_episodes"] + summary_cols
 
@@ -397,11 +403,17 @@ def evaluate_tv_over_context_with_baselines(
                         if family_true_index is not None:
                             extra["post_true"] = post[:, family_true_index]
 
+                    if spec.include_kl:
+                        predictions = {"model": p_hat_model, "naive": p_hat_naive, "bayes": p_hat_bayes}
+                        if union_parent_idx is not None:
+                            predictions["union_bayes"] = p_hat_union
+                        extra.update(binary_kl_metrics(p_true, predictions))
+
                     if spec.summary_only:
                         values = {"tv_model": tv_model, "tv_naive": tv_naive, "tv_bayes": tv_bayes}
                         if union_parent_idx is not None:
                             values["tv_union_bayes"] = tv_union
-                        values.update({key: value for key, value in extra.items() if key.startswith("tv_")})
+                        values.update({key: value for key, value in extra.items() if key.startswith(("tv_", "kl_"))})
                         for key in summary_cols:
                             sums[key][t] += np.sum(values[key], dtype=np.float64)
                         counts[t] += B
