@@ -49,6 +49,8 @@ def parse_args():
                    help="Evaluated family: paper = tree/chain/general.")
     p.add_argument("--context-len", type=int, default=500)
     p.add_argument("--zoom-min", type=int, default=50)
+    p.add_argument("--zoom-max", type=int, default=None)
+    p.add_argument("--model-marker", choices=["o", "D", "*"], default=None)
     p.add_argument("--output-dir", type=str, required=True)
     p.add_argument("--tag", type=str, default="", help="Suffix for the output file names.")
     p.add_argument("--metric", choices=["tv", "kl"], default="tv")
@@ -122,11 +124,15 @@ def main():
         for i, label in enumerate(labels):
             d = data[(label, s)]["avg"]
             d = d[d["context_len"] >= args.zoom_min]
-            marker = "D" if "CE" in label.replace(",", " ").upper().split() else "o"
+            if args.zoom_max is not None:
+                d = d[d["context_len"] <= args.zoom_max]
+            marker = args.model_marker or ("D" if "CE" in label.replace(",", " ").upper().split() else "o")
             ax.errorbar(d["context_len"], d["tv_model_mean"], yerr=d["tv_model_std"], marker=marker,
                         capsize=3, color=ZOOM_RUN_COLORS[i % len(ZOOM_RUN_COLORS)], label=label)
         d = data[(ref, s)]["avg"]
         d = d[d["context_len"] >= args.zoom_min]
+        if args.zoom_max is not None:
+            d = d[d["context_len"] <= args.zoom_max]
         ax.errorbar(d["context_len"], d["tv_naive_mean"], yerr=d["tv_naive_std"], marker="o",
                     capsize=3, color="C1", label="Naive")
         ax.errorbar(d["context_len"], d["tv_bayes_mean"], yerr=d["tv_bayes_std"], marker="o",
