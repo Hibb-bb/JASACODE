@@ -17,5 +17,7 @@ export TMP="$TMPDIR" TEMP="$TMPDIR" MPLCONFIGDIR="$TMPDIR/mpl"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
 /usr/bin/mkdir -p "$TMPDIR"
 trap '/usr/bin/rm -rf -- "$TMPDIR"' EXIT
-printf 'Commit: %s\nCommand: /usr/bin/timeout 3500 %s/.venv/bin/python %s/check_baseline_smoothing.py\n' "$GIT_COMMIT" "$PROJECT" "$PROJECT"
-/usr/bin/timeout 3500 "$PROJECT/.venv/bin/python" "$PROJECT/check_baseline_smoothing.py"
+ARGS=()
+if [[ "${1:-}" == "--plot-only" ]]; then ARGS=(--plot-only); elif [[ "$#" != 0 ]]; then exit 2; fi
+printf 'Commit: %s\nCommand: /usr/bin/timeout 3500 %s/.venv/bin/python %s/check_baseline_smoothing.py %s\n' "$GIT_COMMIT" "$PROJECT" "$PROJECT" "${ARGS[*]}"
+/usr/bin/timeout 3500 "$PROJECT/.venv/bin/python" "$PROJECT/check_baseline_smoothing.py" "${ARGS[@]}"

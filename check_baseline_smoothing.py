@@ -1,5 +1,6 @@
 """Paired counting-smoothing diagnostic on frozen mixed/lag-family evaluations."""
 import json
+import argparse
 import os
 from pathlib import Path
 import numpy as np
@@ -91,11 +92,11 @@ def plot(suite, models, stats, names, alpha, metric):
         ax.grid(alpha=.3)
     axes[0].set_ylabel("KL divergence (nats)" if metric=="kl" else "TV distance")
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=10)
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, .045), ncol=3, fontsize=10)
     rule = {0.: "Unsmoothed MLE", .5: "Jeffreys smoothing (alpha = beta = 0.5)",
             1.: "Laplace smoothing (alpha = beta = 1)"}[alpha]
     fig.suptitle(f"{suite}: {rule}; 300–500 examples")
-    fig.tight_layout(rect=(0, .16, 1, .94))
+    fig.tight_layout(rect=(0, .22, 1, .94))
     fig.text(.5, .005, "Frozen model predictions; all counting baselines use the same smoothing. KL clipping: 1e-6.",
              ha="center", fontsize=8)
     for ext in ("png", "pdf"):
@@ -104,6 +105,9 @@ def plot(suite, models, stats, names, alpha, metric):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--plot-only", action="store_true")
+    args = parser.parse_args()
     # Analytic checks: empty cells, all-zero cells, and well-populated cells.
     np.testing.assert_allclose((np.array([0., 0., 50.])+.5)/(np.array([0., 3., 100.])+1), [.5,.125,.5])
     manifest = get_manifest()
@@ -112,6 +116,15 @@ def main():
         models = sorted([m for m in manifest["models"] if m["suite"]==suite and
                          m["label"].endswith(", CE") and "4L" not in m["label"]],
                         key=lambda m: "Theory" in m["label"])
+        if args.plot_only:
+            assert (OUT / "complete.json").exists(), "Complete replay validation first"
+            stats = pd.read_csv(OUT / suite / "baseline_metrics.csv")
+            names = get_graph_family(family, 7, seed=42)[1]
+            for alpha in (0., .5, 1.):
+                for metric in ("tv", "kl"):
+                    plot(suite, models, stats, names, alpha, metric)
+            print(f"Replotted {suite}", flush=True)
+            continue
         stats, tails, names = replay(family)
         maximum = 0.
         for model in models:
@@ -135,7 +148,8 @@ def main():
                 plot(suite, models, stats, names, alpha, metric)
         audit[suite] = dict(max_baseline_replay_difference=maximum, models=[m["label"] for m in models])
         print(f"PASS {suite}: replay difference {maximum}; six comparisons saved", flush=True)
-    (OUT / "complete.json").write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], audit=audit), indent=2)+"\n")
+    if not args.plot_only:
+        (OUT / "complete.json").write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], audit=audit), indent=2)+"\n")
 
 
 if __name__ == "__main__":
