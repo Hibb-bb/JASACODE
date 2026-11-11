@@ -1,5 +1,12 @@
 # KL re-evaluation, November 11, 2026
 
+Presentation update: show CE-trained models only, as requested. The authoritative
+report is now ce_figures/ (43 four-panel figures, 5 zoom and 5 per-node plots;
+13 configurations, 39 seed tasks). reply_figures_ce/ contains available previews
+and the eventual 7/10-node one-page comparison. TV-trained predictions and old
+TV/CE figures remain archived; training and HPO selection are unchanged. The
+counts below describe the original full evaluation manifest, not the CE-only report.
+
 Owner: bgz1526. This evaluates existing models; it does not train or reselect
 checkpoints. HPO settings and checkpoints retain their validation-TV selection.
 The KL function is ported from colleague commit 00310cf on rebuttal-and-lcjepa.

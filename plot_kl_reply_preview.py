@@ -11,7 +11,7 @@ import numpy as np
 from rebuttal_kl import ROOT, SEEDS, command, get_manifest
 from data import get_graph_family, structure_title
 
-OUT = ROOT / "reply_figures"
+OUT = ROOT / "reply_figures_ce"
 
 
 def label(model):
@@ -28,6 +28,7 @@ def complete(model):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = get_manifest()
+    manifest["models"] = [m for m in manifest["models"] if m["label"].endswith(", CE")]
     ready = [m for m in manifest["models"] if complete(m)]
     status = {}
     for suite in sorted({m["suite"] for m in manifest["models"]}):
@@ -41,7 +42,7 @@ def main():
         args = ["--run-prefix", model["prefix"], "--run-suffix", model["suffix"], "--num-nodes", model["nodes"],
                 "--graph-family", model["family"], "--seeds", *SEEDS, "--show-union", "--metric", "kl",
                 "--output-dir", OUT / suite, "--tag", "_reply", "--zoom-min", 50,
-                "--title", f"{suite}: three-seed KL comparison{note}"]
+                "--title", f"{suite}: CE-trained models, three-seed KL comparison{note}"]
         if model["random"]:
             args += ["--union-fully-connected"]
         for m in group:
@@ -92,7 +93,7 @@ def main():
                         ax.set_ylabel("KL divergence (nats)")
             handles, labels = axes[0, 0].get_legend_handles_labels()
             fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=9)
-            fig.suptitle("Random-DAG training: original and theory constructions; TV / CE")
+            fig.suptitle("Random-DAG training: original and theory constructions; CE-trained models")
             fig.tight_layout(rect=(0, .15, 1, .95))
             tag = "zoom" if zoom else "full"
             for extension in ("png", "pdf"):

@@ -268,6 +268,11 @@ def smoke():
 
 def report():
     manifest = get_manifest()
+    # Presentation uses CE-trained models only; retained TV evaluations are archival.
+    manifest["models"] = [m for m in manifest["models"] if m["label"].endswith(", CE")]
+    manifest["tasks"] = [t for t in manifest["tasks"] if t["model"]["label"].endswith(", CE")]
+    figure_root = ROOT / "ce_figures"
+    figure_root.mkdir(parents=True, exist_ok=True)
     records = []
     for task in manifest["tasks"]:
         assert (Path(task["destination"]) / "complete.json").exists(), task["destination"]
@@ -277,18 +282,19 @@ def report():
             for _, row in df.iterrows():
                 records.append(dict(suite=task["model"]["suite"], model=task["model"]["label"], seed=task["seed"],
                                     graph=path.stem.removeprefix("eval_tv_"), **row.to_dict()))
-    pd.DataFrame(records).to_csv(ROOT / "results_per_seed_node.csv", index=False)
+    pd.DataFrame(records).to_csv(figure_root / "results_per_seed_node.csv", index=False)
     figures = 0
     for model in manifest["models"]:
         from data import get_graph_family
         graphs = get_graph_family(model["family"], model["nodes"], seed=42)[1]
-        common = ["--output-dir", model["destination"], "--run-prefix", model["prefix"],
+        common = ["--output-dir", model["destination"], "--figure-dir", figure_root / model["suite"] / model["id"], "--run-prefix", model["prefix"],
                   "--run-suffix", model["suffix"], "--num-nodes", model["nodes"], "--seeds", *SEEDS,
                   "--show-union", "--metric", "kl", "--model-marker", "D" if "CE" in model["label"] else "o"]
         if model["random"]:
             common += ["--union-fully-connected"]
         for graph in [*graphs, *(["random_dags"] if model["random"] else [])]:
-            args = common + ["--title", f"{model['suite']}: {model['label']}\n{graph}; TV-selected checkpoint"]
+            display_label = model["label"].replace("GPT-2 12L/8H", "Original construction")
+            args = common + ["--title", f"{model['suite']}: {display_label}\n{graph}; validation-TV-selected checkpoint"]
             args += ["--eval-type", "random_dags"] if graph == "random_dags" else ["--eval-type", "fixed", "--structure", graph]
             command("plot_eval_random_dag.py", args, timeout=600)
             figures += 1
@@ -297,14 +303,14 @@ def report():
         model = group[0]
         args = ["--run-prefix", model["prefix"], "--run-suffix", model["suffix"], "--num-nodes", model["nodes"],
                 "--graph-family", model["family"], "--seeds", *SEEDS, "--show-union", "--metric", "kl",
-                "--output-dir", ROOT / suite, "--tag", "_hpo_tvce", "--zoom-min", 50,
-                "--title", f"{suite}: KL evaluation, frozen TV-selected checkpoints"]
+                "--output-dir", figure_root / suite, "--tag", "_hpo_ce", "--zoom-min", 50,
+                "--title", f"{suite}: CE-trained models, KL evaluation"]
         if model["random"]:
             args += ["--union-fully-connected"]
         for m in group:
-            args += ["--run", m["label"], m["destination"]]
+            args += ["--run", m["label"].replace("GPT-2 12L/8H", "Original construction"), m["destination"]]
         command("plot_random_dag_compare.py", args, timeout=600)
-    (ROOT / "report_complete.json").write_text(json.dumps(dict(four_panel_figures=figures, suites=5,
+    (figure_root / "report_complete.json").write_text(json.dumps(dict(four_panel_figures=figures, suites=5,
              comparison_figures=10, seed_tasks=len(manifest["tasks"]), git_commit=os.environ["GIT_COMMIT"]), indent=2) + "\n")
     print(f"PASS: {figures} four-panel figures and 10 zoom/per-node comparison figures", flush=True)
 
