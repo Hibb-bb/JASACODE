@@ -23,16 +23,18 @@ def saved(model, seed, graph):
         f"{model['prefix']}_seed{seed}_{model['suffix']}_eval/fixed_structures/eval_tv_{graph}.csv")
 
 
-def replay(family):
-    graphs, names = get_graph_family(family, 7, seed=42)
+def replay(family, nodes=7, random_seed=None):
+    graphs, names = get_graph_family(family, nodes, seed=42 if random_seed is None else random_seed+5000)
     templates = [compile_template_from_structure(g) for g in graphs]
-    union = [np.unique(np.concatenate([tpl.parent_idx[t] for tpl in templates])) for t in range(7)]
-    param_rng = np.random.default_rng(9999)
+    union = [np.unique(np.concatenate([tpl.parent_idx[t] for tpl in templates])) for t in range(nodes)]
+    if random_seed is not None:
+        union = [np.arange(t) for t in range(nodes)]
+    param_rng = np.random.default_rng(9999 if random_seed is None else random_seed+2000)
     records, tails = [], []
     for i, (tpl, name) in enumerate(zip(templates, names)):
         params = init_graph_params_uniform(tpl, num_graphs=5000,
                                           seed=int(param_rng.integers(0, 1_000_000)))
-        rng = np.random.default_rng(123 + i * 1000)
+        rng = np.random.default_rng(123 + i * 1000 if random_seed is None else 123)
         for context in CONTEXTS:
             sums = {}
             for start in range(0, 5000, 512):
@@ -42,7 +44,7 @@ def replay(family):
                                        num_examples=context+1, rng=rng)
                 if context < 300:
                     continue  # Still consume all earlier draws to preserve exact episodes.
-                for t in range(7):
+                for t in range(nodes):
                     cfg = _compute_parent_cfg(x[:, -1, :], tpl.parent_idx[t])
                     p = params[t][ids, cfg].astype(np.float64)
                     for method, parents in zip(METHODS, (np.arange(t), tpl.parent_idx[t], union[t])):
@@ -83,9 +85,20 @@ def plot(suite, models, stats, names, alpha, metric):
                         color=color, marker="D", capsize=3, label=label)
         for method, label, color in zip(METHODS, ("Naive", "Bayes (true parents)", "Bayes (union parents)"),
                                        ("C1", "C2", "C3")):
-            d = stats[(stats.graph==graph) & (stats.alpha==alpha) &
-                      (stats.metric==metric) & (stats.method==method)].groupby("context_len").value.mean()
-            ax.plot(d.index, d, color=color, marker="o", label=label)
+            subset = stats[(stats.graph==graph) & (stats.alpha==alpha) &
+                           (stats.metric==metric) & (stats.method==method)]
+            if "seed" in subset:
+                d = subset.groupby(["context_len", "seed"]).value.mean().unstack("seed")
+                if method == "union_bayes":
+                    label = "Bayes (union parents = Naive)"
+                ax.errorbar(d.index, d.mean(axis=1), yerr=d.std(axis=1), color=color,
+                            marker="s" if method=="union_bayes" else "o",
+                            linestyle="--" if method=="union_bayes" else "-",
+                            markerfacecolor="none" if method=="union_bayes" else color,
+                            capsize=3, label=label)
+            else:
+                d = subset.groupby("context_len").value.mean()
+                ax.plot(d.index, d, color=color, marker="o", label=label)
         ax.set_title(structure_title(graph))
         ax.set_xlabel("Number of Examples")
         ax.set_xticks([300, 400, 500])
@@ -107,25 +120,38 @@ def plot(suite, models, stats, names, alpha, metric):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--random-only", action="store_true")
     args = parser.parse_args()
     # Analytic checks: empty cells, all-zero cells, and well-populated cells.
     np.testing.assert_allclose((np.array([0., 0., 50.])+.5)/(np.array([0., 3., 100.])+1), [.5,.125,.5])
     manifest = get_manifest()
-    audit = {}
-    for suite, family in (("mixed7", "paper"), ("disjoint7", "disjoint"), ("nested7", "nested")):
+    audit = json.loads((OUT / "complete.json").read_text())["audit"] if (OUT / "complete.json").exists() else {}
+    suites = [("mixed7", "paper", 7), ("disjoint7", "disjoint", 7), ("nested7", "nested", 7),
+              ("random7", "paper", 7), ("random10", "paper", 10)]
+    for suite, family, nodes in suites:
+        if args.random_only and not suite.startswith("random"):
+            continue
         models = sorted([m for m in manifest["models"] if m["suite"]==suite and
                          m["label"].endswith(", CE") and "4L" not in m["label"]],
                         key=lambda m: "Theory" in m["label"])
         if args.plot_only:
             assert (OUT / "complete.json").exists(), "Complete replay validation first"
             stats = pd.read_csv(OUT / suite / "baseline_metrics.csv")
-            names = get_graph_family(family, 7, seed=42)[1]
+            names = get_graph_family(family, nodes, seed=42)[1]
             for alpha in (0., .5, 1.):
                 for metric in ("tv", "kl"):
                     plot(suite, models, stats, names, alpha, metric)
             print(f"Replotted {suite}", flush=True)
             continue
-        stats, tails, names = replay(family)
+        if suite.startswith("random"):
+            frames, tail_frames = [], []
+            for seed in SEEDS:
+                frame, tail_frame, names = replay(family, nodes, seed)
+                frames.append(frame.assign(seed=seed))
+                tail_frames.append(tail_frame.assign(seed=seed))
+            stats, tails = pd.concat(frames), pd.concat(tail_frames)
+        else:
+            stats, tails, names = replay(family)
         maximum = 0.
         for model in models:
             for seed in SEEDS:
@@ -133,8 +159,11 @@ def main():
                     old = saved(model, seed, graph).query("context_len >= 300").set_index(["context_len", "target_index"])
                     for method in METHODS:
                         for metric in ("tv", "kl"):
-                            new = stats[(stats.graph==graph) & (stats.alpha==0) &
-                                (stats.method==method) & (stats.metric==metric)].set_index(["context_len", "target_index"]).value
+                            subset = stats[(stats.graph==graph) & (stats.alpha==0) &
+                                (stats.method==method) & (stats.metric==metric)]
+                            if "seed" in subset:
+                                subset = subset[subset.seed==seed]
+                            new = subset.set_index(["context_len", "target_index"]).value
                             expected = old.loc[new.index, f"{metric}_{method}"]
                             np.testing.assert_allclose(new, expected, rtol=0, atol=1e-10,
                                                        err_msg=f"{suite} {graph} {seed} {method} {metric}")
@@ -142,11 +171,14 @@ def main():
         dest = OUT / suite
         dest.mkdir(parents=True, exist_ok=True)
         stats.to_csv(dest / "baseline_metrics.csv", index=False)
-        tails.groupby(["graph", "context_len", "target_index", "method", "category"])[["count", "kl_sum"]].sum().to_csv(dest / "kl_contributions.csv")
+        tail_keys = ["graph", "context_len", "target_index", "method", "category"] + (["seed"] if "seed" in tails else [])
+        tails.groupby(tail_keys)[["count", "kl_sum"]].sum().to_csv(dest / "kl_contributions.csv")
         for alpha in (0., .5, 1.):
             for metric in ("tv", "kl"):
                 plot(suite, models, stats, names, alpha, metric)
-        audit[suite] = dict(max_baseline_replay_difference=maximum, models=[m["label"] for m in models])
+        audit[suite] = dict(max_baseline_replay_difference=maximum, models=[m["label"] for m in models],
+                            commit=os.environ["GIT_COMMIT"])
+        (OUT / "complete.json").write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], audit=audit), indent=2)+"\n")
         print(f"PASS {suite}: replay difference {maximum}; six comparisons saved", flush=True)
     if not args.plot_only:
         (OUT / "complete.json").write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], audit=audit), indent=2)+"\n")
