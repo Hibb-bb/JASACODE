@@ -78,6 +78,8 @@ def regenerate(task):
 
 
 def run(index):
+    np.testing.assert_allclose(kl_divergence_safe(np.array([0., .5, 1.]), np.array([0., .5, 1.]), eps=.01),
+                               [-np.log(.99), 0., -np.log(.99)], atol=1e-14)
     task = tasks()[index]
     m = task["model"]
     files = sorted((Path(task["source"]) / "fixed_structures").glob("eval_tv_*.csv"))
@@ -95,6 +97,9 @@ def run(index):
     results, discrepancies = [], []
     for graph, frame in read_raw() if raw else regenerate(task):
         result = aggregate(frame, graph)
+        if m["random"]:
+            np.testing.assert_allclose(result[result.method=="naive"].kl.to_numpy(),
+                                       result[result.method=="union_bayes"].kl.to_numpy(), atol=1e-14)
         old = pd.read_csv(Path(task["destination"]) / f"fixed_structures/eval_tv_{graph}.csv").set_index(["context_len", "target_index"])
         for method in METHODS:
             d = result[(result.floor==1e-6) & (result.method==method)].set_index(["context_len", "target_index"])
@@ -115,17 +120,24 @@ def run(index):
 def report():
     from data import structure_title
     frames = []
+    pending = []
     for i, t in enumerate(tasks()):
-        assert (OUT / "tasks" / f"{i}.json").exists()
+        if not (OUT / "tasks" / f"{i}.json").exists():
+            pending.append(i)
+            continue
         frames.append(pd.read_csv(OUT / "tasks" / f"{i}.csv").assign(suite=t["model"]["suite"],
             model=t["model"]["label"], seed=t["seed"]))
     all_data = pd.concat(frames, ignore_index=True)
     all_data.to_csv(OUT / "results.csv", index=False)
     comparisons = []
     for suite in SUITES:
+        if any(tasks()[i]["model"]["suite"]==suite for i in pending):
+            continue
         data = all_data[all_data.suite==suite]
         models = sorted(data.model.unique(), key=lambda s: "Theory" in s)
-        graphs = list(data.graph.unique())
+        from data import get_graph_family
+        representative = next(t["model"] for t in tasks() if t["model"]["suite"]==suite)
+        graphs = get_graph_family(representative["family"],representative["nodes"],seed=42)[1]
         dest = OUT / suite
         dest.mkdir(exist_ok=True)
         for mode in ("baselines_only", "all_methods"):
@@ -162,8 +174,8 @@ def report():
                     fig.savefig(dest/f"{mode}_eps{floor:g}.{ext}",dpi=180,bbox_inches="tight")
                 plt.close(fig)
     pd.DataFrame(comparisons).to_csv(OUT / "comparison_at_500.csv", index=False)
-    (OUT/"complete.json").write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], floors=FLOORS,
-        suites=SUITES, task_count=len(tasks()), figures=60),indent=2)+"\n")
+    (OUT/("pending.json" if pending else "complete.json")).write_text(json.dumps(dict(commit=os.environ["GIT_COMMIT"], floors=FLOORS,
+        suites=SUITES, task_count=len(tasks()), pending=pending),indent=2)+"\n")
 
 
 if __name__=="__main__":
