@@ -34,7 +34,7 @@ def aggregate(frame, graph):
                 rows.append(dict(graph=graph, context_len=context, target_index=node,
                     method=method, floor=floor, kl=float(kl.mean()),
                     tv=float(np.abs(p-projected).mean()), count=len(p),
-                    projected_fraction=float((np.isfinite(q) & ((q<floor)|(q>1-floor))).mean()))
+                    projected_fraction=float((np.isfinite(q) & ((q<floor)|(q>1-floor))).mean())))
     return pd.DataFrame(rows)
 
 
