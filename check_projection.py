@@ -85,6 +85,8 @@ def run(index):
     files = sorted((Path(task["source"]) / "fixed_structures").glob("eval_tv_*.csv"))
     assert len(files)==3
     raw = "p_hat_model" in pd.read_csv(files[0], nrows=0).columns
+    cache = OUT / "raw_predictions" / str(index)
+    cache_ready = all((cache / (p.stem + ".csv.gz")).exists() for p in files)
     def read_raw():
         for path in files:
             cols = ["context_len", "target_index", "p_true"] + [f"p_hat_{x}" for x in METHODS]
@@ -95,7 +97,10 @@ def run(index):
                 df["p_hat_union_bayes"] = df.p_hat_naive
             yield path.stem.removeprefix("eval_tv_"), df
     results, discrepancies = [], []
-    for graph, frame in read_raw() if raw else regenerate(task):
+    def cached():
+        for path in files:
+            yield path.stem.removeprefix("eval_tv_"), pd.read_csv(cache / (path.stem + ".csv.gz"))
+    for graph, frame in cached() if cache_ready else (read_raw() if raw else regenerate(task)):
         result = aggregate(frame, graph)
         if m["random"]:
             np.testing.assert_allclose(result[result.method=="naive"].kl.to_numpy(),
@@ -108,11 +113,17 @@ def run(index):
             assert (d["count"]==5000).all()
             discrepancies.append(float(np.max(np.abs(d.kl-expected))))
         results.append(result)
+        if not raw and not cache_ready:
+            cache.mkdir(parents=True, exist_ok=True)
+            target = cache / f"eval_tv_{graph}.csv.gz"
+            partial = target.with_suffix(".gz.partial")
+            frame.to_csv(partial, index=False, compression={"method":"gzip", "compresslevel":3})
+            partial.replace(target)
     dest = OUT / "tasks"
     dest.mkdir(parents=True, exist_ok=True)
     pd.concat(results).to_csv(dest / f"{index}.csv", index=False)
     (dest / f"{index}.json").write_text(json.dumps(dict(suite=m["suite"], model=m["label"], seed=task["seed"],
-        source="saved raw" if raw else "checkpoint replay", max_kl_difference=max(discrepancies),
+        source="prediction cache" if cache_ready else ("saved raw" if raw else "checkpoint replay"), max_kl_difference=max(discrepancies),
         commit=os.environ["GIT_COMMIT"]), indent=2)+"\n")
     print(f"PASS {index}: {m['suite']} {m['label']} seed {task['seed']}", flush=True)
 

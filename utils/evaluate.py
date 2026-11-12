@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import gzip
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Sequence, Optional
@@ -333,12 +335,24 @@ def evaluate_tv_over_context_with_baselines(
         fieldnames += [f"{prefix}{name}" for name in names
                        for prefix in ("kl_", "kl_uniform_", "kl_clipped_")]
     summary_cols = [key for key in fieldnames if key.startswith(("tv_", "kl_"))]
+    fieldnames += ["count_naive", "count_bayes"]
+    if union_parent_idx is not None:
+        fieldnames += ["count_union_bayes"]
+    raw_fieldnames = list(fieldnames)
+    raw_path = out_path.with_name(out_path.stem + "_predictions.csv.gz")
+    raw_partial = raw_path.with_suffix(raw_path.suffix + ".partial")
     if spec.summary_only:
         fieldnames = ["context_len", "target_index", "num_episodes"] + summary_cols
 
-    with out_path.open("w", newline="") as f:
+    with ExitStack() as stack:
+        f = stack.enter_context(out_path.open("w", newline=""))
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
+        raw_writer = writer
+        if spec.summary_only:
+            raw_file = stack.enter_context(gzip.open(raw_partial, "wt", newline="", compresslevel=3))
+            raw_writer = csv.DictWriter(raw_file, fieldnames=raw_fieldnames)
+            raw_writer.writeheader()
 
         for m in spec.context_lens:
             L = int(m) + 1
@@ -417,7 +431,6 @@ def evaluate_tv_over_context_with_baselines(
                         for key in summary_cols:
                             sums[key][t] += np.sum(values[key], dtype=np.float64)
                         counts[t] += B
-                        continue
 
                     for i in range(B):
                         row = {
@@ -433,13 +446,16 @@ def evaluate_tv_over_context_with_baselines(
                             "tv_naive": float(tv_naive[i]),
                             "p_hat_bayes": float(p_hat_bayes[i]),
                             "tv_bayes": float(tv_bayes[i]),
+                            "count_naive": int(naive_tot[i]),
+                            "count_bayes": int(bayes_tot[i]),
                         }
                         if union_parent_idx is not None:
                             row["p_hat_union_bayes"] = float(p_hat_union[i])
                             row["tv_union_bayes"] = float(tv_union[i])
+                            row["count_union_bayes"] = int(union_tot[i])
                         for key, values in extra.items():
                             row[key] = float(values[i])
-                        writer.writerow(row)
+                        raw_writer.writerow(row)
 
                 episode_offset += B
                 remaining -= B
@@ -451,6 +467,8 @@ def evaluate_tv_over_context_with_baselines(
                     writer.writerow({"context_len": int(m), "target_index": t,
                                      "num_episodes": int(counts[t]),
                                      **{key: sums[key][t] / counts[t] for key in summary_cols}})
+    if spec.summary_only:
+        raw_partial.replace(raw_path)
 
 
 def evaluate_tv_over_context(
