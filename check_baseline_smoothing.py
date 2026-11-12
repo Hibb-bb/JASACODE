@@ -85,6 +85,8 @@ def plot(suite, models, stats, names, alpha, metric):
                         color=color, marker="D", capsize=3, label=label)
         for method, label, color in zip(METHODS, ("Naive", "Bayes (true parents)", "Bayes (union parents)"),
                                        ("C1", "C2", "C3")):
+            if suite.startswith("random") and method == "union_bayes":
+                continue
             subset = stats[(stats.graph==graph) & (stats.alpha==alpha) &
                            (stats.metric==metric) & (stats.method==method)]
             if "seed" in subset:

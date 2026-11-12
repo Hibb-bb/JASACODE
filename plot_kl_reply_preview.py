@@ -84,7 +84,7 @@ def main():
                                     marker="D" if "CE" in m["label"] else "o", markersize=3,
                                     color=["C7", "C0", "C4", "C6", "C5"][i], capsize=2, label=label(m))
                         if i == 0:
-                            for key, name, color in (("kl_naive", "Naive = union parents", "C1"), ("kl_bayes", "Bayes (true parents)", "C2")):
+                            for key, name, color in (("kl_naive", "Naive", "C1"), ("kl_bayes", "Bayes (true parents)", "C2")):
                                 ax.errorbar(agg.index, agg[key]["mean"], yerr=agg[key]["std"], color=color, capsize=2, label=name)
                     ax.set_title(f"{m['nodes']} nodes: {graph.title()}")
                     ax.set_xlabel("Number of Examples")

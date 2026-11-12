@@ -59,6 +59,9 @@ args = parser.parse_args()
 metric_label = "KL Divergence (nats)" if args.metric == "kl" else "TV Distance"
 if args.union_fully_connected and not args.show_union:
     parser.error("--union-fully-connected requires --show-union")
+if args.run_prefix == "rdag":
+    args.show_union = False
+    args.union_fully_connected = False
 
 
 # ── Style ───────────────────────────────────────────────────────────────

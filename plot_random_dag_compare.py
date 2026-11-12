@@ -57,6 +57,9 @@ def parse_args():
     args = p.parse_args()
     if args.union_fully_connected and not args.show_union:
         p.error("--union-fully-connected requires --show-union")
+    if args.run_prefix == "rdag":
+        args.show_union = False
+        args.union_fully_connected = False
     return args
 
 

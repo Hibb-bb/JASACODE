@@ -1,5 +1,9 @@
 # Evaluation data retention
 
+Random-DAG figures must omit the union-parent baseline and its legend entry;
+retain Naive, which is the same estimator in this setting. Apply to TV, KL,
+smoothing, projection, full-layout and zoom figures. Keep underlying data.
+
 User instruction, November 12, 2026: retain per-example predictions for future
 metric changes. Do not keep only mean TV/KL. When producing compact summaries,
 also save compressed per-example reference probabilities, model and baseline

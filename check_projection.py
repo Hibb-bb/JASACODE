@@ -161,6 +161,8 @@ def report():
                         d = d.groupby(["context_len", "seed"]).kl.mean().unstack("seed")
                         ax.errorbar(d.index, d.mean(axis=1), yerr=d.std(axis=1), color=color, marker="D", capsize=3, label=label)
                     for method, color, label in zip(METHODS[1:], ("C1", "C2", "C3"), ("Naive", "Bayes (true parents)", "Bayes (union parents)")):
+                        if representative["random"] and method == "union_bayes":
+                            continue
                         d = subset[(subset.model==models[0])&(subset.method==method)&(subset.floor==floor)]
                         d = d.groupby(["context_len", "seed"]).kl.mean().unstack("seed")
                         ax.errorbar(d.index, d.mean(axis=1), yerr=d.std(axis=1), color=color, marker="o", capsize=3,
