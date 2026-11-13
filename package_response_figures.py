@@ -12,8 +12,7 @@ OUT = PROJECT / 'rebuttal_second_round/response_figure_package'
 SUITES = [('random7', 'Random-DAG training with 7 nodes', 'Tree, Chain, and General'),
           ('random10', 'Random-DAG training with 10 nodes', 'Tree, Chain, and General'),
           ('mixed7', 'Mixed Tree/Chain/General training with 7 nodes', 'Tree, Chain, and General'),
-          ('disjoint7', 'Disjoint graph-family training with 7 nodes', 'Lag-1, Lag-2, and Lag-3'),
-          ('nested7', 'Nested graph-family training with 7 nodes', 'Lag-1, Lag-12, and Lag-123')]
+          ('disjoint7', 'Disjoint graph-family training with 7 nodes', 'Lag-1, Lag-2, and Lag-3')]
 
 def figure(filename, caption, label, grid=False):
     options = r'width=\textwidth,height=0.78\textheight,keepaspectratio' if grid else r'width=\textwidth'
@@ -27,6 +26,10 @@ def figure(filename, caption, label, grid=False):
 def main():
     pdfdir=OUT/'response_imgs_2'/'mixed_graph'
     pdfdir.mkdir(parents=True,exist_ok=True)
+    for kind in ['comparison_zoom300','grid_full','grid_zoom300']:
+        old=pdfdir/f'nested7_kl_clip001_{kind}.pdf'
+        if old.exists() and old.read_bytes()==(FIGURES/'nested7'/f'{kind}.pdf').read_bytes():
+            old.unlink()
     copied=[]
     def copy(suite,kind):
         name=f'{suite}_kl_clip001_{kind}.pdf'
@@ -40,20 +43,25 @@ def main():
         return name
 
     main_tex='% BEGIN ADDED MULTIGRAPH MAIN FIGURES\n'
-    main_tex+=(r'Figures~\ref{fig:reply-random7-zoom}--\ref{fig:reply-nested7-zoom} compare the two architectures at 300--500 context examples. '
+    main_tex+=(r'Figures~\ref{fig:reply-random-dag-zoom} and~\ref{fig:reply-mixed-disjoint-zoom} compare the two architectures at 300--500 context examples. '
                r'Full-range and per-node results are in Appendix~\ref{app:additional-figures}. ' '\n'
-               r'For these five experiments, models are trained with cross-entropy on realized target values. '
+               r'For these four experiments, models are trained with cross-entropy on realized target values. '
                r'KL divergence is measured against the generating CPT probabilities. '
                r'Counting baselines are projected to $[0.01,0.99]$ before evaluation; empty conditioning cells use probability $1/2$. '
                r'Transformer predictions receive no additional projection (the existing numerical floor is $10^{-6}$). '
                r'Curves show means and error bars show standard deviations across three seeds.' '\n\n')
-    for suite,title,graphs in SUITES:
-        name=copy(suite,'comparison_zoom300')
-        caption=(title+f'. Left to right: evaluation on {graphs}. '
-                 'Original construction uses 12-layer GPT-2. Theory construction uses two layers and one head. ')
-        caption+=('Naive uses all preceding nodes; Bayes uses the true parents.' if suite.startswith('random') else
-                  'Naive uses all preceding nodes. The two Bayes baselines use true parents and union parents, respectively.')
-        main_tex+=figure(name,caption,f'fig:reply-{suite}-zoom')
+    shared=' Original construction uses 12-layer GPT-2. Theory construction uses two layers and one head. Naive uses all preceding nodes.'
+    pairs=[(('random7','random10'),'fig:reply-random-dag-zoom',
+            'Random-DAG training. Top: 7 nodes. Bottom: 10 nodes. Left to right in each row: evaluation on Tree, Chain, and General.'+shared+' Bayes uses the true parents.'),
+           (('mixed7','disjoint7'),'fig:reply-mixed-disjoint-zoom',
+            'Mixed graph-family training with 7 nodes. Top: mixed Tree/Chain/General, evaluated on Tree, Chain, and General. Bottom: disjoint graphs, evaluated on Lag-1, Lag-2, and Lag-3.'+shared+' The two Bayes baselines use true parents and union parents, respectively.')]
+    for suites,label,caption in pairs:
+        main_tex+='\\begin{figure}[htbp]\n    \\centering\n'
+        for i,suite in enumerate(suites):
+            name=copy(suite,'comparison_zoom300')
+            if i: main_tex+='    \\par\\medskip\n'
+            main_tex+=f'    \\includegraphics[width=\\textwidth]{{response_imgs_2/mixed_graph/{name}}}\n'
+        main_tex+=f'    \\caption{{{caption}}}\n    \\label{{{label}}}\n\\end{{figure}}\n\n'
     main_tex+='% END ADDED MULTIGRAPH MAIN FIGURES\n\n'
 
     appendix_heading=('% BEGIN ADDED APPENDIX HEADING\n\\clearpage\n\\appendix\n'
@@ -62,7 +70,7 @@ def main():
     appendix_tex=('% BEGIN ADDED MULTIGRAPH APPENDIX FIGURES\n\\clearpage\n'
                   '\\subsection{Mixed graph families and random-DAG training}\n'
                   'The following grids expand the comparisons in '
-                  'Figures~\\ref{fig:reply-random7-zoom}--\\ref{fig:reply-nested7-zoom}. '
+                  'Figures~\\ref{fig:reply-random-dag-zoom} and~\\ref{fig:reply-mixed-disjoint-zoom}. '
                   'They use the same predictions, baseline projection, and three-seed summaries.\n\n')
     for suite,title,graphs in SUITES:
         for kind in ['grid_full','grid_zoom300']:
@@ -92,7 +100,9 @@ def main():
         assert restored.count(addition)==1
         restored=restored.replace(addition,'',1)
     assert restored==original, 'Existing letter text changed'
-    assert len(copied)==15 and len({x['file'] for x in copied})==15
+    assert len(copied)==12 and len({x['file'] for x in copied})==12
+    assert main_tex.count('\\begin{figure}')==2
+    assert 'nested7' not in response
     for item in copied: assert response.count('response_imgs_2/mixed_graph/'+item['file'])==1
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/'response_with_figures.tex').write_text(response)
@@ -102,18 +112,19 @@ def main():
     (OUT/'manifest.json').write_text(json.dumps(copied,indent=2)+'\n')
     (OUT/'README.txt').write_text(
         'Upload the mixed_graph folder into the existing Overleaf response_imgs_2/\n'
-        'folder. All 15 PDFs belong in response_imgs_2/mixed_graph/. New paths are\n'
+        'folder. All 12 PDFs belong in response_imgs_2/mixed_graph/. New paths are\n'
         'relative to the JASA Special Issue document folder, with no folder prefix.\n'
         'Replace response.tex contents with response_with_figures.tex, or use the three\n'
         'insert snippets. Main figures go before Changes in Response 2; appendix heading\n'
         'goes after Changes in Response 3, before existing TV figures; appendix grids\n'
         'go before the bibliography. Existing text is preserved exactly.\n\n'
-        'Selection: 5 comparison zooms in the main letter, 10 full/zoom grids in the\n'
-        'appendix. Individual four-panel PDFs repeat blocks in these grids and are\n'
+        'Selection: 4 comparison zoom PDFs form 2 two-row figures in the main letter,\n'
+        'with one shared caption per figure. The appendix contains 8 full/zoom grids.\n'
+        'Nested graphs are omitted. Individual four-panel PDFs repeat grid blocks and are\n'
         'not duplicated. Random-DAG tests here are Tree/Chain/General, not the separate\n'
         '20-random-test-DAG aggregate. New experiments use 3 seeds; existing single-graph\n'
         'and Sachs captions mentioning 10 seeds are unchanged.\n\n'
-        'Validation: original text preserved by exact insertion-removal check; all 15\n'
+        'Validation: original text preserved by exact insertion-removal check; all 12\n'
         'PDF references exist and filenames are unique. No complete LaTeX compile was\n'
         'attempted: the supplied text depends on existing Overleaf style, bibliography,\n'
         'single-graph and Sachs assets not included in this package.\n')
@@ -121,6 +132,6 @@ def main():
         for path in sorted(OUT.iterdir()):
             if path.is_file() and path.suffix!='.zip':z.write(path,path.name)
         for item in copied:z.write(pdfdir/item['file'],'response_imgs_2/mixed_graph/'+item['file'])
-    print(f'PASS: 15 PDFs, insertion-only letter, three snippets, ZIP: {OUT}')
+    print(f'PASS: 12 PDFs, two paired main figures, no nested graphs, insertion-only letter, ZIP: {OUT}')
 
 if __name__=='__main__':main()
