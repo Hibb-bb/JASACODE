@@ -19,7 +19,7 @@ def figure(filename, caption, label, grid=False):
     options = r'width=\textwidth,height=0.78\textheight,keepaspectratio' if grid else r'width=\textwidth'
     return ('\\begin{figure}[' + ('p' if grid else 'htbp') + ']\n'
             '    \\centering\n'
-            f'    \\includegraphics[{options}]{{JASA Special Issue/response_imgs_2/{filename}}}\n'
+            f'    \\includegraphics[{options}]{{response_imgs_2/{filename}}}\n'
             f'    \\caption{{{caption}}}\n'
             f'    \\label{{{label}}}\n'
             '\\end{figure}\n\n')
@@ -47,9 +47,9 @@ def main():
     for suite,title,graphs in SUITES:
         name=copy(suite,'comparison_zoom300')
         caption=(title+f'. Left to right: evaluation on {graphs}. '
-                 'Original construction denotes the 12-layer GPT-2 architecture; theory construction uses two layers and one head. ')
+                 'Original construction uses 12-layer GPT-2. Theory construction uses two layers and one head. ')
         caption+=('Naive uses all preceding nodes; Bayes uses the true parents.' if suite.startswith('random') else
-                  'Naive uses all preceding nodes; Bayes uses either the true parents or the union of parents across the training family, as indicated.')
+                  'Naive uses all preceding nodes. The two Bayes baselines use true parents and union parents, respectively.')
         main_tex+=figure(name,caption,f'fig:reply-{suite}-zoom')
     main_tex+='% END ADDED MULTIGRAPH MAIN FIGURES\n\n'
 
@@ -66,7 +66,7 @@ def main():
             name=copy(suite,kind)
             caption=(title+'. '+('Full context range.' if kind=='grid_full' else 'Context range 300--500.')+
                      f' Rows, top to bottom: {graphs}. Columns: original construction and theory construction (2L/1H). '
-                     'Within each block, (a) Transformer, (b) true-parent Bayes, and (c) Naive show per-node KL; (d) averages over nodes. '
+                     'Each block shows per-node KL for (a) Transformer, (b) true-parent Bayes, and (c) Naive. Panel (d) shows the average across nodes. '
                      'Means and standard deviations are computed across three seeds.')
             appendix_tex+=figure(name,caption,f'fig:reply-{suite}-{kind.replace("_","-")}',grid=True)
             appendix_tex+='\\clearpage\n\n'
@@ -99,7 +99,8 @@ def main():
     (OUT/'manifest.json').write_text(json.dumps(copied,indent=2)+'\n')
     (OUT/'README.txt').write_text(
         'Upload the 15 PDFs inside response_imgs_2/ directly into the existing Overleaf\n'
-        'JASA Special Issue/response_imgs_2/ folder (not a second nested folder).\n'
+        'response_imgs_2/ folder (not a second nested folder). New image paths are\n'
+        'relative to the JASA Special Issue document folder, with no folder prefix.\n'
         'Replace response.tex contents with response_with_figures.tex, or use the three\n'
         'insert snippets. Main figures go before Changes in Response 2; appendix heading\n'
         'goes after Changes in Response 3, before existing TV figures; appendix grids\n'
