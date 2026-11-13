@@ -19,13 +19,13 @@ def figure(filename, caption, label, grid=False):
     options = r'width=\textwidth,height=0.78\textheight,keepaspectratio' if grid else r'width=\textwidth'
     return ('\\begin{figure}[' + ('p' if grid else 'htbp') + ']\n'
             '    \\centering\n'
-            f'    \\includegraphics[{options}]{{response_imgs_2/{filename}}}\n'
+            f'    \\includegraphics[{options}]{{response_imgs_2/mixed_graph/{filename}}}\n'
             f'    \\caption{{{caption}}}\n'
             f'    \\label{{{label}}}\n'
             '\\end{figure}\n\n')
 
 def main():
-    pdfdir=OUT/'response_imgs_2'
+    pdfdir=OUT/'response_imgs_2'/'mixed_graph'
     pdfdir.mkdir(parents=True,exist_ok=True)
     copied=[]
     def copy(suite,kind):
@@ -33,6 +33,9 @@ def main():
         src=FIGURES/suite/(kind+'.pdf')
         assert src.read_bytes().startswith(b'%PDF-'),src
         shutil.copy2(src,pdfdir/name)
+        old=pdfdir.parent/name
+        if old.exists() and old.read_bytes()==src.read_bytes():
+            old.unlink()
         copied.append(dict(file=name,source=str(src),sha256=hashlib.sha256(src.read_bytes()).hexdigest()))
         return name
 
@@ -90,7 +93,7 @@ def main():
         restored=restored.replace(addition,'',1)
     assert restored==original, 'Existing letter text changed'
     assert len(copied)==15 and len({x['file'] for x in copied})==15
-    for item in copied: assert response.count('response_imgs_2/'+item['file'])==1
+    for item in copied: assert response.count('response_imgs_2/mixed_graph/'+item['file'])==1
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/'response_with_figures.tex').write_text(response)
     (OUT/'main_figures_insert.tex').write_text(main_tex)
@@ -98,8 +101,8 @@ def main():
     (OUT/'appendix_figures_insert.tex').write_text(appendix_tex)
     (OUT/'manifest.json').write_text(json.dumps(copied,indent=2)+'\n')
     (OUT/'README.txt').write_text(
-        'Upload the 15 PDFs inside response_imgs_2/ directly into the existing Overleaf\n'
-        'response_imgs_2/ folder (not a second nested folder). New image paths are\n'
+        'Upload the mixed_graph folder into the existing Overleaf response_imgs_2/\n'
+        'folder. All 15 PDFs belong in response_imgs_2/mixed_graph/. New paths are\n'
         'relative to the JASA Special Issue document folder, with no folder prefix.\n'
         'Replace response.tex contents with response_with_figures.tex, or use the three\n'
         'insert snippets. Main figures go before Changes in Response 2; appendix heading\n'
@@ -117,7 +120,7 @@ def main():
     with zipfile.ZipFile(OUT/'response_figure_package.zip','w',zipfile.ZIP_DEFLATED) as z:
         for path in sorted(OUT.iterdir()):
             if path.is_file() and path.suffix!='.zip':z.write(path,path.name)
-        for item in copied:z.write(pdfdir/item['file'],'response_imgs_2/'+item['file'])
+        for item in copied:z.write(pdfdir/item['file'],'response_imgs_2/mixed_graph/'+item['file'])
     print(f'PASS: 15 PDFs, insertion-only letter, three snippets, ZIP: {OUT}')
 
 if __name__=='__main__':main()
