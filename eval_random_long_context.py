@@ -184,7 +184,7 @@ def report():
             frames.append(pd.read_csv(dest/f'{graph}_metrics.csv').assign(suite=t['model']['suite'],model=t['arch'],seed=t['seed']))
     data=pd.concat(frames,ignore_index=True);data.to_csv(OUT/'results.csv',index=False)
     if MIN_CONTEXT>500:
-        assert set(data.context_len)=={1400}
+        assert set(data.context_len)=={c for c in NEW_CONTEXTS if c>=MIN_CONTEXT}
         data=pd.concat([pd.read_csv(PREVIOUS_OUT/'results.csv'),data],ignore_index=True)
         assert not data.duplicated(['suite','model','seed','graph','context_len','target_index']).any()
         data.to_csv(OUT/'results.csv',index=False)
@@ -212,7 +212,7 @@ def report():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['smoke','run','report']);parser.add_argument('--index',type=int,default=0)
-    parser.add_argument('--max-context',type=int,choices=[1200,1400],default=1200)
+    parser.add_argument('--max-context',type=int,choices=[1200,1400,1800],default=1200)
     args=parser.parse_args()
     MAX_CONTEXT=args.max_context
     if MAX_CONTEXT==1400:
@@ -220,5 +220,11 @@ if __name__=='__main__':
         NEW_CONTEXTS=NEW_CONTEXTS+[1400]
         ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
         OUT=ROOT/'random_long_context1400'
+    elif MAX_CONTEXT==1800:
+        PREVIOUS_OUT=ROOT/'random_long_context1400'
+        MIN_CONTEXT=1600
+        NEW_CONTEXTS=NEW_CONTEXTS+[1400,1600,1800]
+        ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
+        OUT=ROOT/'random_long_context1800'
     OUT.mkdir(parents=True,exist_ok=True)
     run(args.index) if args.mode=='run' else globals()[args.mode]()

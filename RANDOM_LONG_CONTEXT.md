@@ -46,6 +46,12 @@ Outputs and raw predictions go to random_long_context1400; reporting combines
 the previous results.csv with the new 1400 rows. GPT-2's nonlearned attention
 buffer is extended to 1401 with the same compatibility checks.
 
+Extension to 1600 and 1800: export MAX_CONTEXT=1800. Both new lengths run in
+each of the 12 tasks after a compatibility smoke check at 1801 tokens.
+Reuse random_long_context1400 results and consume earlier RNG draws without
+inference. Write new raw predictions and combined 500–1800 figures under
+random_long_context1800. Checkpoint hashes and masks must match the 1400 runs.
+
 Execution uses eval_random_long_context_job.sh. Commit scripts first; job logs
 record the commit and full executable/arguments. Submit smoke, then a dependent
 run array 0-11, then a dependent CPU report (--partition=short --gres=none).
