@@ -21,6 +21,9 @@ from utils.kl_metrics import kl_divergence_safe
 from utils.trainer import ICLLightningModule
 
 OUT=ROOT/'random_long_context1200'
+PREVIOUS_OUT=OUT
+MAX_CONTEXT=1200
+MIN_CONTEXT=500
 NEW_CONTEXTS=[600,800,1000,1200]
 ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
 TASKS=[t for t in get_manifest()['tasks'] if t['model']['suite'] in ['random7','random10'] and t['model']['label'].endswith(', CE')]
@@ -62,16 +65,16 @@ def load(t):
         assert torch.count_nonzero(model.gpt2.wpe.weight).item()==0
         for i,block in enumerate(model.gpt2.h):
             b=block.attn.bias
-            if b.shape[-1]<1201:
+            if b.shape[-1]<MAX_CONTEXT+1:
                 size=b.shape[-1]
-                extended=torch.tril(torch.ones(1201,1201,dtype=b.dtype,device=b.device)).view(1,1,1201,1201)
+                extended=torch.tril(torch.ones(MAX_CONTEXT+1,MAX_CONTEXT+1,dtype=b.dtype,device=b.device)).view(1,1,MAX_CONTEXT+1,MAX_CONTEXT+1)
                 assert torch.equal(extended[:,:,:size,:size],b), 'Unexpected attention mask; do not change semantics'
                 block.attn.bias=extended
                 buffers.append(i)
     with torch.inference_mode():
         after=model(x).cpu().numpy()
         np.testing.assert_allclose(after,before,rtol=0,atol=1e-6)
-        long=model(test_input(1201))
+        long=model(test_input(MAX_CONTEXT+1))
         assert torch.isfinite(long).all()
         split=torch.cat([model(x[:2]),model(x[2:])]).cpu().numpy()
         np.testing.assert_allclose(split,after,rtol=0,atol=2e-5)
@@ -81,7 +84,7 @@ def load(t):
               mask_value=mask_value,mask_source='checkpoint' if 'mask_value' in lit.hparams else 'train_random_dag architecture default',parameter_sha256=initial,
               enlarged_attention_buffers=buffers,commit=os.environ['GIT_COMMIT'],torch_version=torch.__version__,
               device=torch.cuda.get_device_name(),attention_backend=model.gpt2.config._attn_implementation if t['arch']=='gpt2' else 'theory',
-              contexts=[500]+NEW_CONTEXTS,episodes=5000,sampling_batch=512,inference_batch=16,
+              contexts=[c for c in [500]+NEW_CONTEXTS if c>=MIN_CONTEXT],episodes=5000,sampling_batch=512,inference_batch=16,
               baseline_floor=.01,model_floor=1e-6,test_family='fixed Tree/Chain/General',retraining=False)
     print('PASS compatibility '+json.dumps(info),flush=True)
     return model,info
@@ -93,15 +96,21 @@ def smoke():
         model,info=load(t);results.append(info)
         del model;torch.cuda.empty_cache()
     (OUT/'smoke_pass.json').write_text(json.dumps(results,indent=2))
-    print('PASS all four model configurations support 1200 contexts',flush=True)
+    print(f'PASS all four model configurations support {MAX_CONTEXT} contexts',flush=True)
 
 def run(index):
     assert (OUT/'smoke_pass.json').exists()
     task=TASKS[index];m=task['model'];seed=task['seed']
+    if MIN_CONTEXT>500:
+        previous=json.loads((PREVIOUS_OUT/'tasks'/str(index)/'complete.json').read_text())
     dest=OUT/'tasks'/str(index);dest.mkdir(parents=True,exist_ok=True)
     if (dest/'complete.json').exists():
         print('Already complete',index);return
     model,info=load(task)
+    if MIN_CONTEXT>500:
+        for key in ['parameter_sha256','mask_value','checkpoint']:
+            assert info[key]==previous[key],key
+        info['previous_results']=str(PREVIOUS_OUT/'tasks'/str(index))
     (dest/'provenance.json').write_text(json.dumps(info,indent=2))
     graphs,names=get_graph_family(m['family'],m['nodes'],seed=seed+5000)
     prng=np.random.default_rng(seed+2000)
@@ -121,7 +130,7 @@ def run(index):
                     b=min(512,5000-start)
                     ids=rng.integers(0,5000,size=b,dtype=np.int64)
                     x=sample_many_graphs(template=tpl,p1_list=params,graph_ids=ids,num_examples=context+1,rng=rng)
-                    if context<500:continue
+                    if context<MIN_CONTEXT:continue
                     for node in range(m['nodes']):
                         cfg=_compute_parent_cfg(x[:,-1,:],tpl.parent_idx[node])
                         p=params[node][ids,cfg].astype(np.float64)
@@ -146,7 +155,7 @@ def run(index):
                             metrics[f'tv_{method}']=np.where(total>0,np.abs(p-q),1.)
                         for k,v in metrics.items():sums[k][node]+=v.sum()
                         pd.DataFrame(frame).to_csv(raw,index=False,header=first);first=False
-                if context<500:continue
+                if context<MIN_CONTEXT:continue
                 for node in range(m['nodes']):
                     row=dict(graph=name,context_len=context,target_index=node,num_episodes=5000,**{k:v[node]/5000 for k,v in sums.items()})
                     if context==500:
@@ -174,6 +183,11 @@ def report():
         for graph in ['tree','chain','general']:
             frames.append(pd.read_csv(dest/f'{graph}_metrics.csv').assign(suite=t['model']['suite'],model=t['arch'],seed=t['seed']))
     data=pd.concat(frames,ignore_index=True);data.to_csv(OUT/'results.csv',index=False)
+    if MIN_CONTEXT>500:
+        assert set(data.context_len)=={1400}
+        data=pd.concat([pd.read_csv(PREVIOUS_OUT/'results.csv'),data],ignore_index=True)
+        assert not data.duplicated(['suite','model','seed','graph','context_len','target_index']).any()
+        data.to_csv(OUT/'results.csv',index=False)
     plt.rcParams.update({'font.size':14})
     for suite in ['random7','random10']:
         fig,axes=plt.subplots(1,3,figsize=(17,5),sharey=True)
@@ -192,11 +206,19 @@ def report():
         fig.legend(*axes[0].get_legend_handles_labels(),loc='lower center',ncol=4,fontsize=12)
         fig.suptitle(f'Random-DAG training ({7 if suite=="random7" else 10} nodes): frozen checkpoints')
         fig.tight_layout(rect=(0,.12,1,.92))
-        for ext in ['png','pdf']:fig.savefig(OUT/f'{suite}_500_1200.{ext}',dpi=200,bbox_inches='tight')
+        for ext in ['png','pdf']:fig.savefig(OUT/f'{suite}_500_{MAX_CONTEXT}.{ext}',dpi=200,bbox_inches='tight')
         plt.close(fig)
     (OUT/'report_complete.json').write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],tasks=len(TASKS))))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['smoke','run','report']);parser.add_argument('--index',type=int,default=0)
-    args=parser.parse_args();OUT.mkdir(parents=True,exist_ok=True)
+    parser.add_argument('--max-context',type=int,choices=[1200,1400],default=1200)
+    args=parser.parse_args()
+    MAX_CONTEXT=args.max_context
+    if MAX_CONTEXT==1400:
+        MIN_CONTEXT=1400
+        NEW_CONTEXTS=NEW_CONTEXTS+[1400]
+        ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
+        OUT=ROOT/'random_long_context1400'
+    OUT.mkdir(parents=True,exist_ok=True)
     run(args.index) if args.mode=='run' else globals()[args.mode]()

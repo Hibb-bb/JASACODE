@@ -37,6 +37,15 @@ Output: runs/kl/rebuttal_2026-11-11/random_long_context1200/.
 The separate 20-random-test-DAG evaluation is not included in this extension.
 The test graphs are those in the figures motivating this request.
 
+Extension to 1400 (November 16): export MAX_CONTEXT=1400 for the same wrapper.
+Run a new compatibility smoke job, then 12 evaluation tasks, then a CPU report.
+Only context 1400 receives new inference; earlier sampling draws are consumed
+to preserve the RNG sequence. Existing 500–1200 predictions are left intact.
+Checkpoint hashes and mask settings must match the completed 1200 runs.
+Outputs and raw predictions go to random_long_context1400; reporting combines
+the previous results.csv with the new 1400 rows. GPT-2's nonlearned attention
+buffer is extended to 1401 with the same compatibility checks.
+
 Execution uses eval_random_long_context_job.sh. Commit scripts first; job logs
 record the commit and full executable/arguments. Submit smoke, then a dependent
 run array 0-11, then a dependent CPU report (--partition=short --gres=none).
