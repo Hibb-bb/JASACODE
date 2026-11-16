@@ -40,8 +40,15 @@ def load(t):
     assert lit.hparams.loss_type=='ce'
     assert lit.hparams.n_layer==(2 if t['arch']=='theory' else 12)
     assert lit.hparams.n_head==(1 if t['arch']=='theory' else 8)
-    torch.manual_seed(18000+t['seed'])
-    x=torch.randn(4,501,m['nodes']+1,device='cuda')
+    rng=np.random.default_rng(18000+t['seed'])
+    def test_input(length):
+        rows=rng.integers(0,2,size=(4,length,m['nodes']),dtype=np.uint8)
+        inp=_build_icl_x(rows,m['nodes']-1,int(lit.hparams.get('mask_value',0)))
+        # The theory encoder requires binary data, not Gaussian test inputs.
+        assert np.isin(inp[...,:m['nodes']],[-1,0,1]).all()
+        assert np.all(inp[...,m['nodes']]==m['nodes']-1)
+        return torch.as_tensor(inp,dtype=torch.float32,device='cuda')
+    x=test_input(501)
     with torch.inference_mode():before=model(x).cpu().numpy()
     initial=digest(model)
     buffers=[]
@@ -61,7 +68,7 @@ def load(t):
     with torch.inference_mode():
         after=model(x).cpu().numpy()
         np.testing.assert_allclose(after,before,rtol=0,atol=1e-6)
-        long=model(torch.randn(4,1201,m['nodes']+1,device='cuda'))
+        long=model(test_input(1201))
         assert torch.isfinite(long).all()
         split=torch.cat([model(x[:2]),model(x[2:])]).cpu().numpy()
         np.testing.assert_allclose(split,after,rtol=0,atol=2e-5)
