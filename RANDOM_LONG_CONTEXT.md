@@ -1,0 +1,42 @@
+# Frozen random-DAG models at longer contexts
+
+Purpose: extend the existing fixed Tree/Chain/General tests of random-DAG-trained
+models from 500 to 1200 context examples. This is length generalization of frozen
+checkpoints, not retraining or a new HPO search. It does not assume convergence
+to Naive or to any particular rate.
+
+Models: existing CE-trained validation-TV-selected checkpoints for 7 and 10
+nodes, GPT-2 (12L8H) and theory (2L1H), seeds 1111/2222/3333: 12 tasks.
+Contexts: 500 (regression check), 600, 800, 1000, 1200; 5000 episodes per
+context/node/test graph. The original CPT and data seeds are preserved. Sampling
+uses the original batch size 512; inference uses microbatches of 16. Both models
+see the same examples for a given node count and seed. Earlier context draws
+are consumed without inference to reproduce the existing 500-example results.
+
+KL: generating CPT as reference, baseline projection to [0.01, 0.99], uniform
+fallback for empty cells, no pseudo-counts. Model predictions use the existing
+numerical floor 1e-6. Also retain legacy KL and TV for checks. Raw compressed CSVs
+include true and predicted probabilities, conditioning counts/ones, episode/CPT
+IDs and test outcomes. Completed graphs can be reused on a restart.
+
+Compatibility: GPT-2's positional embeddings must be frozen and exactly zero.
+The existing position-ID clamping is retained. If necessary, only the nonlearned
+triangular attention buffer is enlarged to 1201 tokens, preserving its old
+submatrix. Do not change attention backend or causal semantics. Compare logits
+at 501 tokens before/after, check microbatch consistency and finite outputs at
+1201 tokens, and verify the learned-parameter SHA-256 is unchanged. Theory has
+no positional embeddings. All four model/node configurations undergo a GPU
+smoke test before evaluation. Every evaluation also performs these checks.
+
+At context 500, legacy KL must match saved evaluations (model atol 2e-5,
+baseline atol 1e-10). Projected baseline KL must match the final rebuttal data
+at atol 1e-10. Reporting waits for all tasks and checks baseline equality across
+architectures. No redundant random-DAG union curve is plotted.
+
+Output: runs/kl/rebuttal_2026-11-11/random_long_context1200/.
+The separate 20-random-test-DAG evaluation is not included in this extension.
+The test graphs are those in the figures motivating this request.
+
+Execution uses eval_random_long_context_job.sh. Commit scripts first; job logs
+record the commit and full executable/arguments. Submit smoke, then a dependent
+run array 0-11, then a dependent CPU report (--partition=short --gres=none).
