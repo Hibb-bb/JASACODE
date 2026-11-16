@@ -37,13 +37,16 @@ def load(t):
     lit=ICLLightningModule.load_from_checkpoint(t['checkpoint'],map_location='cpu')
     model=lit.model.to('cuda').eval()
     m=t['model']
+    # Match train_random_dag.get_args and its checkpoint-evaluation fallback.
+    # Older 7-node theory checkpoints omit mask_value from their metadata.
+    mask_value=int(lit.hparams.get('mask_value',-1 if t['arch']=='theory' else 0))
     assert lit.hparams.loss_type=='ce'
     assert lit.hparams.n_layer==(2 if t['arch']=='theory' else 12)
     assert lit.hparams.n_head==(1 if t['arch']=='theory' else 8)
     rng=np.random.default_rng(18000+t['seed'])
     def test_input(length):
         rows=rng.integers(0,2,size=(4,length,m['nodes']),dtype=np.uint8)
-        inp=_build_icl_x(rows,m['nodes']-1,int(lit.hparams.get('mask_value',0)))
+        inp=_build_icl_x(rows,m['nodes']-1,mask_value)
         # The theory encoder requires binary data, not Gaussian test inputs.
         assert np.isin(inp[...,:m['nodes']],[-1,0,1]).all()
         assert np.all(inp[...,m['nodes']]==m['nodes']-1)
@@ -75,7 +78,7 @@ def load(t):
     assert digest(model)==initial
     info=dict(checkpoint=t['checkpoint'],seed=t['seed'],suite=m['suite'],arch=t['arch'],
               layers=int(lit.hparams.n_layer),heads=int(lit.hparams.n_head),trained_max_seq_len=lit.hparams.get('max_seq_len'),
-              mask_value=int(lit.hparams.get('mask_value',0)),parameter_sha256=initial,
+              mask_value=mask_value,mask_source='checkpoint' if 'mask_value' in lit.hparams else 'train_random_dag architecture default',parameter_sha256=initial,
               enlarged_attention_buffers=buffers,commit=os.environ['GIT_COMMIT'],torch_version=torch.__version__,
               device=torch.cuda.get_device_name(),attention_backend=model.gpt2.config._attn_implementation if t['arch']=='gpt2' else 'theory',
               contexts=[500]+NEW_CONTEXTS,episodes=5000,sampling_batch=512,inference_batch=16,
