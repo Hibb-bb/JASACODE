@@ -52,6 +52,12 @@ Reuse random_long_context1400 results and consume earlier RNG draws without
 inference. Write new raw predictions and combined 500–1800 figures under
 random_long_context1800. Checkpoint hashes and masks must match the 1400 runs.
 
+Extension to 2000: export MAX_CONTEXT=2000. Run the compatibility check at
+2001 tokens, then the 12 tasks with new inference only at context 2000.
+Reuse random_long_context1800 results and verify checkpoint hashes and masks.
+Preserve earlier RNG draws and write raw predictions and combined 500–2000
+figures under random_long_context2000. No retraining or HPO is performed.
+
 Execution uses eval_random_long_context_job.sh. Commit scripts first; job logs
 record the commit and full executable/arguments. Submit smoke, then a dependent
 run array 0-11, then a dependent CPU report (--partition=short --gres=none).

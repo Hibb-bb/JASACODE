@@ -20,6 +20,6 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFER
 /usr/bin/mkdir -p "$TMPDIR"
 trap '/usr/bin/rm -rf -- "$TMPDIR"' EXIT
 MAX_CONTEXT=${MAX_CONTEXT:-1200}
-case "$MAX_CONTEXT" in 1200|1400|1800) ;; *) exit 2;; esac
+case "$MAX_CONTEXT" in 1200|1400|1800|2000) ;; *) exit 2;; esac
 printf 'Commit: %s\nCommand: /usr/bin/timeout 42500 %s/.venv/bin/python %s/eval_random_long_context.py %s --index %s --max-context %s\n' "$GIT_COMMIT" "$PROJECT" "$PROJECT" "$1" "${SLURM_ARRAY_TASK_ID:-0}" "$MAX_CONTEXT"
 /usr/bin/timeout 42500 "$PROJECT/.venv/bin/python" "$PROJECT/eval_random_long_context.py" "$1" --index "${SLURM_ARRAY_TASK_ID:-0}" --max-context "$MAX_CONTEXT"

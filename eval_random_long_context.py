@@ -212,7 +212,7 @@ def report():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['smoke','run','report']);parser.add_argument('--index',type=int,default=0)
-    parser.add_argument('--max-context',type=int,choices=[1200,1400,1800],default=1200)
+    parser.add_argument('--max-context',type=int,choices=[1200,1400,1800,2000],default=1200)
     args=parser.parse_args()
     MAX_CONTEXT=args.max_context
     if MAX_CONTEXT==1400:
@@ -226,5 +226,11 @@ if __name__=='__main__':
         NEW_CONTEXTS=NEW_CONTEXTS+[1400,1600,1800]
         ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
         OUT=ROOT/'random_long_context1800'
+    elif MAX_CONTEXT==2000:
+        PREVIOUS_OUT=ROOT/'random_long_context1800'
+        MIN_CONTEXT=2000
+        NEW_CONTEXTS=NEW_CONTEXTS+[1400,1600,1800,2000]
+        ALL_CONTEXTS=list(CONTEXTS)+NEW_CONTEXTS
+        OUT=ROOT/'random_long_context2000'
     OUT.mkdir(parents=True,exist_ok=True)
     run(args.index) if args.mode=='run' else globals()[args.mode]()
