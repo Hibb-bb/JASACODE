@@ -23,7 +23,7 @@ STYLE='50b681d544a2c336a3398693f82f1702d430cae9'
 SUITES=['mixed7','disjoint7','random7','random10']
 # Explicit averaged-panel ranges, shared between architectures within a suite.
 # Full grids retain all curves; zoom ranges do not inherit per-node Naive limits.
-AVG_ZOOM={'mixed7':(-.001,.035),'disjoint7':(-.001,.035),
+AVG_ZOOM={'mixed7':(-.001,.04),'disjoint7':(-.001,.04),
           'random7':(-.001,.04),'random10':(-.002,.08)}
 AVG_FULL={'mixed7':(-.1,2.1),'disjoint7':(-.1,2.1),
           'random7':(-.1,2.1),'random10':(-.1,2.1)}
@@ -80,7 +80,7 @@ def main():
                         assert (v.mean(axis=1)+v.std(axis=1)).max()<yl[1],(suite,kind,model,method,'upper limit')
                         assert (v.mean(axis=1)-v.std(axis=1)).min()>yl[0],(suite,kind,model,method,'lower limit')
                     avg.set_ylim(*yl)
-                    avg.set_yticks(np.linspace(0, .03 if zoom and suite in ['mixed7','disjoint7'] else (.04 if zoom and suite=='random7' else .08 if zoom else 2),5))
+                    avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08 if zoom else 2,5))
                     limits.append(dict(suite=suite,kind=kind,graph=graph,model=model,average_ylim=yl,per_node_ylim=[bottom,top]))
                     if c==1:
                         for a in axes[:,0]:a.set_ylabel(' ')
