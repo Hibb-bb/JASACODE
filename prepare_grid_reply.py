@@ -25,8 +25,7 @@ SUITES=['mixed7','disjoint7','random7','random10']
 # Full grids retain all curves; zoom ranges do not inherit per-node Naive limits.
 AVG_ZOOM={'mixed7':(-.001,.04),'disjoint7':(-.001,.04),
           'random7':(-.001,.04),'random10':(-.002,.08)}
-AVG_FULL={'mixed7':(-.1,2.1),'disjoint7':(-.1,2.1),
-          'random7':(-.1,2.1),'random10':(-.1,2.1)}
+AVG_FULL={suite:(0,1.0) for suite in SUITES}
 
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
@@ -74,14 +73,20 @@ def main():
                     bottom=min(a.get_ylim()[0] for a in pernode);top=max(a.get_ylim()[1] for a in pernode)
                     for a in pernode:a.set_ylim(bottom,top)
                     avg=axes[1,1];yl=(AVG_ZOOM if zoom else AVG_FULL)[suite]
-                    # Fail rather than silently hide a mean or error bar.
+                    # Zoom keeps all error bars; full uses the requested 0--1 range.
+                    outside=[]
                     for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
                         v=d.groupby(['context_len','seed'])[f'kl_{method}'].mean().unstack('seed')
-                        assert (v.mean(axis=1)+v.std(axis=1)).max()<yl[1],(suite,kind,model,method,'upper limit')
-                        assert (v.mean(axis=1)-v.std(axis=1)).min()>yl[0],(suite,kind,model,method,'lower limit')
+                        upper=(v.mean(axis=1)+v.std(axis=1)).max()
+                        lower=(v.mean(axis=1)-v.std(axis=1)).min()
+                        if zoom:
+                            assert upper<yl[1],(suite,kind,model,method,'upper limit')
+                            assert lower>yl[0],(suite,kind,model,method,'lower limit')
+                        elif upper>yl[1] or lower<yl[0]:
+                            outside.append(dict(method=method,min=float(lower),max=float(upper)))
                     avg.set_ylim(*yl)
-                    avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08 if zoom else 2,5))
-                    limits.append(dict(suite=suite,kind=kind,graph=graph,model=model,average_ylim=yl,per_node_ylim=[bottom,top]))
+                    avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08,5) if zoom else np.arange(0,1.01,.2))
+                    limits.append(dict(suite=suite,kind=kind,graph=graph,model=model,average_ylim=yl,per_node_ylim=[bottom,top],outside_average_range=outside))
                     if c==1:
                         for a in axes[:,0]:a.set_ylabel(' ')
                     if r==0:sf.suptitle('GPT-2 (12L8H)' if c==0 else 'Theory (2L1H)',fontsize=24,fontweight='bold')
@@ -91,6 +96,7 @@ def main():
             manifest.append(dict(file=name+'.pdf',sha256=hashlib.sha256((pdfdir/(name+'.pdf')).read_bytes()).hexdigest()))
             caption=(TITLE[suite]+f'. Context range {lo if zoom else 1}--{hi}. Rows: '+', '.join(g.title() if g in ['chain','tree','general'] else 'Lag-'+g[-1] for g in graphs)+
                      '. Columns: GPT-2 (12L8H) and theory construction (2L1H). Each block shows per-node KL for (a) Transformer, (b) true-parent Bayes, and (c) Naive; (d) shows the average across nodes with an independent vertical range.')
+            if not zoom:caption+=' Panel (d) uses a vertical range of 0--1; values outside this range are not shown.'
             tex=figure(name+'.pdf',caption,f'fig:reply-{suite}-{kind.replace("_","-")}',grid=True)
             if zoom:main_tex+=tex
             else:appendix_tex+=tex
