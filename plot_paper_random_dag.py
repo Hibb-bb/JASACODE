@@ -1,4 +1,5 @@
-"""Paper figure: theory-only random-DAG models, 7 versus 10 nodes."""
+"""Paper grids for one architecture: random DAGs and small graph families."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,12 +14,13 @@ PROJECT=Path(__file__).resolve().parent
 OUT=PROJECT/'rebuttal_second_round/paper_random_dag'
 SOURCE=PROJECT/'rebuttal_second_round/response_grid_package/plotted_data.csv'
 
-def main(kind='random'):
-    OUT.mkdir(parents=True,exist_ok=True)
+def main(kind='random',model='theory2L'):
+    out=OUT if model=='theory2L' else PROJECT/'rebuttal_second_round/paper_gpt2_appendix'
+    out.mkdir(parents=True,exist_ok=True)
     data=pd.read_csv(SOURCE)
     random=kind=='random'
     suites=['random7','random10'] if random else ['mixed7','disjoint7']
-    data=data[(data.model=='theory2L')&data.suite.isin(suites)]
+    data=data[(data.model==model)&data.suite.isin(suites)]
     expected={1,2,5,10,20,50,100,200,300,400,500}
     if random:expected.update([600,800,1000,1200,1400,1600,1800,2000])
     assert set(data.context_len)==expected
@@ -53,11 +55,15 @@ def main(kind='random'):
                 for a in axes[:,0]:a.set_ylabel(' ')
             if random and r==0:sf.suptitle(f'{nodes} nodes',fontsize=24,fontweight='bold')
             elif not random:sf.suptitle(f'Mixed: {graph.title()}' if c==0 else f'Disjoint: Lag-{r+1}',fontsize=24,fontweight='bold')
-    name='random_dag_theory_grid_full' if random else 'mixed_disjoint_theory_grid_full'
-    save(fig,OUT/name)
-    (OUT/(name+'_provenance.json')).write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],source=str(SOURCE),model='theory2L',seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
+    architecture='theory' if model=='theory2L' else 'gpt2'
+    name=('random_dag_' if random else 'mixed_disjoint_')+architecture+'_grid_full'
+    save(fig,out/name)
+    (out/(name+'_provenance.json')).write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],source=str(SOURCE),model=model,seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
     print('PASS: '+name,flush=True)
 
 if __name__=='__main__':
-    main()
-    main('small')
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--model',choices=['theory2L','original'],default='theory2L')
+    args=parser.parse_args()
+    main(model=args.model)
+    main('small',model=args.model)
