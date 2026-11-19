@@ -13,41 +13,51 @@ PROJECT=Path(__file__).resolve().parent
 OUT=PROJECT/'rebuttal_second_round/paper_random_dag'
 SOURCE=PROJECT/'rebuttal_second_round/response_grid_package/plotted_data.csv'
 
-def main():
+def main(kind='random'):
     OUT.mkdir(parents=True,exist_ok=True)
     data=pd.read_csv(SOURCE)
-    data=data[(data.model=='theory2L')&data.suite.isin(['random7','random10'])]
-    assert set(data.context_len)=={1,2,5,10,20,50,100,200,300,400,500,600,800,1000,1200,1400,1600,1800,2000}
+    random=kind=='random'
+    suites=['random7','random10'] if random else ['mixed7','disjoint7']
+    data=data[(data.model=='theory2L')&data.suite.isin(suites)]
+    expected={1,2,5,10,20,50,100,200,300,400,500}
+    if random:expected.update([600,800,1000,1200,1400,1600,1800,2000])
+    assert set(data.context_len)==expected
     plt.rcParams.update({'font.size':20,'axes.titlesize':20,'axes.labelsize':20,'xtick.labelsize':16,'ytick.labelsize':16,
                          'font.family':'sans-serif','font.sans-serif':['Arial','Helvetica','DejaVu Sans']})
     fig=plt.figure(figsize=(21,25),layout='constrained')
     fig.get_layout_engine().set(w_pad=.02,h_pad=.02,wspace=0,hspace=0)
     sub=fig.subfigures(3,3,width_ratios=[.05,1,1],hspace=.025,wspace=0)
     for r,graph in enumerate(['chain','tree','general']):
-        sub[r,0].text(.5,.5,graph.title(),rotation=90,ha='center',va='center',fontsize=24,fontweight='bold')
-        for c,nodes in enumerate([7,10]):
-            d=data[(data.suite==f'random{nodes}')&(data.graph==graph)]
-            assert d.seed.nunique()==3 and len(d)==19*nodes*3
+        if random:sub[r,0].text(.5,.5,graph.title(),rotation=90,ha='center',va='center',fontsize=24,fontweight='bold')
+        for c,suite in enumerate(suites):
+            nodes=10 if suite=='random10' else 7
+            graph_name=f'lag{r+1}' if suite=='disjoint7' else graph
+            d=data[(data.suite==suite)&(data.graph==graph_name)]
+            assert d.seed.nunique()==3 and len(d)==len(expected)*nodes*3
             sf=sub[r,c+1];axes=sf.subplots(2,2,sharex=True,sharey=False)
-            block(axes,d,True)
+            block(axes,d,random)
             pernode=[axes[0,0],axes[0,1],axes[1,0]]
             lower=min(a.get_ylim()[0] for a in pernode);upper=max(a.get_ylim()[1] for a in pernode)
             for a in pernode:a.set_ylim(lower,upper)
             avg=axes[1,1];avg.set_ylim(0,.8);avg.set_yticks(np.arange(0,.81,.2))
             inset=avg.inset_axes([.35,.23,.61,.36])
-            detail=d[d.context_len>=500]
-            for method in ['model','naive','bayes']:
-                curve(inset,detail,'kl_'+method,'Bayes' if method=='bayes' else LABELS[method],COLORS[method])
-            inset.set_xlim(440,2060);inset.set_ylim(-.001 if nodes==7 else -.002,.04 if nodes==7 else .08)
-            inset.set_xticks([500,1200,2000]);inset.set_yticks([0,.02,.04] if nodes==7 else [0,.04,.08])
+            detail=d[d.context_len>=(500 if random else 300)]
+            for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
+                curve(inset,detail,'kl_'+method,'Bayes' if random and method=='bayes' else LABELS[method],COLORS[method])
+            inset.set_xlim(*( (440,2060) if random else (292,508) ));inset.set_ylim(-.001 if nodes==7 else -.002,.04 if nodes==7 else .08)
+            inset.set_xticks([500,1200,2000] if random else [300,400,500]);inset.set_yticks([0,.02,.04] if nodes==7 else [0,.04,.08])
             inset.tick_params(labelsize=11,pad=1);inset.grid(alpha=.25)
-            inset.set_title('500–2000 examples',fontsize=12,pad=3)
+            inset.set_title('500–2000 examples' if random else '300–500 examples',fontsize=12,pad=3)
             avg.indicate_inset_zoom(inset,edgecolor='crimson',linestyle='--',alpha=.65)
             if c==1:
                 for a in axes[:,0]:a.set_ylabel(' ')
-            if r==0:sf.suptitle(f'{nodes} nodes',fontsize=24,fontweight='bold')
-    save(fig,OUT/'random_dag_theory_grid_full')
-    (OUT/'provenance.json').write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],source=str(SOURCE),model='theory2L',seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
-    print('PASS: theory-only paper figure, 7 nodes left / 10 nodes right',flush=True)
+            if random and r==0:sf.suptitle(f'{nodes} nodes',fontsize=24,fontweight='bold')
+            elif not random:sf.suptitle(f'Mixed: {graph.title()}' if c==0 else f'Disjoint: Lag-{r+1}',fontsize=24,fontweight='bold')
+    name='random_dag_theory_grid_full' if random else 'mixed_disjoint_theory_grid_full'
+    save(fig,OUT/name)
+    (OUT/(name+'_provenance.json')).write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],source=str(SOURCE),model='theory2L',seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
+    print('PASS: '+name,flush=True)
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()
+    main('small')
