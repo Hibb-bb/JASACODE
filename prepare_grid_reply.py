@@ -87,7 +87,7 @@ def main():
                     avg.set_ylim(*yl)
                     avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08,5) if zoom else np.arange(0,.81,.2))
                     if not zoom:
-                        inset=avg.inset_axes([.35,.29,.61,.39])
+                        inset=avg.inset_axes([.35,.23,.61,.36])
                         detail=d[d.context_len.between(lo,hi)]
                         for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
                             curve(inset,detail,'kl_'+method,LABELS[method],COLORS[method])
