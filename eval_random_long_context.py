@@ -196,7 +196,7 @@ def report():
             for arch,col,label in [('gpt2','C7','GPT-2 (12L8H)'),('theory','C0','Theory (2L1H)')]:
                 v=d[d.model==arch].groupby(['context_len','seed']).kl_model.mean().unstack('seed')
                 ax.errorbar(v.index,v.mean(axis=1),yerr=v.std(axis=1),color=col,marker='D',capsize=3,label=label)
-            for method,col,label in [('naive','C1','Naive'),('bayes','C2','Bayes (true parents)')]:
+            for method,col,label in [('naive','C1','Naive'),('bayes','C2','Bayes')]:
                 v=d[d.model=='gpt2'].groupby(['context_len','seed'])[f'kl_{method}'].mean().unstack('seed')
                 paired=d[d.model=='theory'].groupby(['context_len','seed'])[f'kl_{method}'].mean().unstack('seed')
                 np.testing.assert_allclose(v,paired,rtol=0,atol=1e-12)

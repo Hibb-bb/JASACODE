@@ -110,8 +110,12 @@ def main():
             save(fig,OUT/name)
             shutil.copy2(OUT/(name+'.pdf'),pdfdir/(name+'.pdf'))
             manifest.append(dict(file=name+'.pdf',sha256=hashlib.sha256((pdfdir/(name+'.pdf')).read_bytes()).hexdigest()))
-            caption=(TITLE[suite]+f'. Context range {lo if zoom else 1}--{hi}. Rows: '+', '.join(g.title() if g in ['chain','tree','general'] else 'Lag-'+g[-1] for g in graphs)+
+            interpretation=('The persistent gap from the true-parent Bayesian baseline after hyperparameter tuning highlights the difficulty of in-context inference across random DAGs.' if random else
+                            'Performance close to the union-parent baseline suggests limited adaptation to the graph in each context, even with only three graphs.' if suite=='mixed7' else
+                            'Although the two-layer Transformer outperforms the union-parent baseline, its gap from the true-parent baseline shows that even this simpler graph family remains challenging.')
+            caption=(interpretation+' '+TITLE[suite]+f'. Context range {lo if zoom else 1}--{hi}. Rows: '+', '.join(g.title() if g in ['chain','tree','general'] else 'Lag-'+g[-1] for g in graphs)+
                      '. Columns: GPT-2 (12L8H) and theory construction (2L1H). Each block shows per-node KL for (a) Transformer, (b) true-parent Bayes, and (c) Naive; (d) shows the average across nodes with an independent vertical range.')
+            if random:caption+=' Bayes uses the true parents.'
             if not zoom:caption+=f' Panel (d) uses a vertical range of 0--0.8; values outside this range are not shown. Its inset magnifies {lo}--{hi} context examples; dashed boxes mark the magnified region. Colors and error bars are unchanged.'
             tex=figure(name+'.pdf',caption,f'fig:reply-{suite}-{kind.replace("_","-")}',grid=True)
             if zoom:main_tex+=tex

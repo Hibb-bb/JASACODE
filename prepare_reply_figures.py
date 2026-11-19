@@ -98,7 +98,7 @@ def block(axes, data, random):
         ax.set_title(title)
     axes[0,0].legend(fontsize=14,loc='upper right')
     for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
-        curve(axes[1,1],data,'kl_'+method,LABELS[method],COLORS[method])
+        curve(axes[1,1],data,'kl_'+method,'Bayes' if random and method=='bayes' else LABELS[method],COLORS[method])
     axes[1,1].set_title('Averaged Across Nodes')
     axes[1,1].legend(fontsize=12,loc='upper right')
     for ax,lab in zip(axes.flat,['(a)','(b)','(c)','(d)']):
@@ -161,7 +161,7 @@ def report():
                     curve(ax,d,'kl_model',label,color,'D')
                 for method in METHODS:
                     if suite.startswith('random') and method=='union_bayes':continue
-                    curve(ax,d,'kl_'+method,LABELS[method],COLORS[method])
+                    curve(ax,d,'kl_'+method,'Bayes' if suite.startswith('random') and method=='bayes' else LABELS[method],COLORS[method])
                 ax.set_title(structure_title(graph));ax.set_xlabel('Number of Examples');ax.grid(alpha=.3)
             axes[0].set_ylabel('KL Divergence')
             handles,labels=axes[0].get_legend_handles_labels()
