@@ -13,7 +13,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from prepare_reply_figures import block, save, TITLE
+from prepare_reply_figures import block, save, TITLE, curve, COLORS, LABELS
 from package_response_figures import SOURCE, figure
 
 PROJECT=Path(__file__).resolve().parent
@@ -22,10 +22,10 @@ OUT=PROJECT/'rebuttal_second_round/response_grid_package'
 STYLE='50b681d544a2c336a3398693f82f1702d430cae9'
 SUITES=['mixed7','disjoint7','random7','random10']
 # Explicit averaged-panel ranges, shared between architectures within a suite.
-# Full grids retain all curves; zoom ranges do not inherit per-node Naive limits.
+# Zoom ranges do not inherit per-node Naive limits.
 AVG_ZOOM={'mixed7':(-.001,.04),'disjoint7':(-.001,.04),
           'random7':(-.001,.04),'random10':(-.002,.08)}
-AVG_FULL={suite:(0,1.0) for suite in SUITES}
+AVG_FULL={suite:(0,.8) for suite in SUITES}
 
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
@@ -73,7 +73,7 @@ def main():
                     bottom=min(a.get_ylim()[0] for a in pernode);top=max(a.get_ylim()[1] for a in pernode)
                     for a in pernode:a.set_ylim(bottom,top)
                     avg=axes[1,1];yl=(AVG_ZOOM if zoom else AVG_FULL)[suite]
-                    # Zoom keeps all error bars; full uses the requested 0--1 range.
+                    # Zoom keeps all error bars; full uses the requested 0--0.8 range.
                     outside=[]
                     for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
                         v=d.groupby(['context_len','seed'])[f'kl_{method}'].mean().unstack('seed')
@@ -85,8 +85,24 @@ def main():
                         elif upper>yl[1] or lower<yl[0]:
                             outside.append(dict(method=method,min=float(lower),max=float(upper)))
                     avg.set_ylim(*yl)
-                    avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08,5) if zoom else np.arange(0,1.01,.2))
-                    limits.append(dict(suite=suite,kind=kind,graph=graph,model=model,average_ylim=yl,per_node_ylim=[bottom,top],outside_average_range=outside))
+                    avg.set_yticks(np.linspace(0, .04 if zoom and suite!='random10' else .08,5) if zoom else np.arange(0,.81,.2))
+                    if not zoom:
+                        inset=avg.inset_axes([.35,.29,.61,.39])
+                        detail=d[d.context_len.between(lo,hi)]
+                        for method in ['model','naive','bayes']+([] if random else ['union_bayes']):
+                            curve(inset,detail,'kl_'+method,LABELS[method],COLORS[method])
+                        pad=(hi-lo)*.04
+                        inset.set_xlim(lo-pad,hi+pad)
+                        inset.set_ylim(*AVG_ZOOM[suite])
+                        inset.set_xticks([500,1200,2000] if random else [300,400,500])
+                        inset.set_yticks([0,.04,.08] if suite=='random10' else [0,.02,.04])
+                        inset.tick_params(labelsize=11,pad=1)
+                        inset.grid(alpha=.25)
+                        inset.set_title(f'{lo}–{hi} examples',fontsize=12,pad=3)
+                        for spine in inset.spines.values():spine.set_edgecolor('0.4')
+                        avg.indicate_inset_zoom(inset,edgecolor='crimson',linestyle='--',alpha=.65)
+                    limits.append(dict(suite=suite,kind=kind,graph=graph,model=model,average_ylim=yl,per_node_ylim=[bottom,top],outside_average_range=outside,
+                                       inset_xlim=[lo,hi] if not zoom else None,inset_ylim=AVG_ZOOM[suite] if not zoom else None))
                     if c==1:
                         for a in axes[:,0]:a.set_ylabel(' ')
                     if r==0:sf.suptitle('GPT-2 (12L8H)' if c==0 else 'Theory (2L1H)',fontsize=24,fontweight='bold')
@@ -96,7 +112,7 @@ def main():
             manifest.append(dict(file=name+'.pdf',sha256=hashlib.sha256((pdfdir/(name+'.pdf')).read_bytes()).hexdigest()))
             caption=(TITLE[suite]+f'. Context range {lo if zoom else 1}--{hi}. Rows: '+', '.join(g.title() if g in ['chain','tree','general'] else 'Lag-'+g[-1] for g in graphs)+
                      '. Columns: GPT-2 (12L8H) and theory construction (2L1H). Each block shows per-node KL for (a) Transformer, (b) true-parent Bayes, and (c) Naive; (d) shows the average across nodes with an independent vertical range.')
-            if not zoom:caption+=' Panel (d) uses a vertical range of 0--1; values outside this range are not shown.'
+            if not zoom:caption+=f' Panel (d) uses a vertical range of 0--0.8; values outside this range are not shown. Its inset magnifies {lo}--{hi} context examples; dashed boxes mark the magnified region. Colors and error bars are unchanged.'
             tex=figure(name+'.pdf',caption,f'fig:reply-{suite}-{kind.replace("_","-")}',grid=True)
             if zoom:main_tex+=tex
             else:appendix_tex+=tex
