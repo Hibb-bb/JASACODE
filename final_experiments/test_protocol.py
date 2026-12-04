@@ -17,6 +17,21 @@ class ConstantModel(torch.nn.Module):
     def forward(self, x): return torch.full((len(x),), -.4, device=x.device)
 
 class ProtocolTest(unittest.TestCase):
+    def test_long_context_preserves_weights_and_short_predictions(self):
+        from model import NonCausalGPT2BinaryHead
+        from .evaluate import extend_context
+        torch.manual_seed(12)
+        model=NonCausalGPT2BinaryHead(input_dim=8,n_embd=16,n_layer=1,n_head=2,
+                                     dropout=0,max_seq_len=5).eval()
+        x=torch.zeros(2,5,8)
+        weights={n:p.detach().clone() for n,p in model.named_parameters()}
+        with torch.no_grad(): before=model(x)
+        extend_context(model,9)
+        with torch.no_grad():
+            torch.testing.assert_close(model(x),before,rtol=0,atol=1e-6)
+            self.assertTrue(torch.isfinite(model(torch.zeros(2,9,8))).all())
+        for n,p in model.named_parameters(): torch.testing.assert_close(p,weights[n],rtol=0,atol=0)
+
     def test_baseline_only_projection(self):
         p=np.array([.2,.3,.4]); q=np.array([0.,1.,np.nan])
         got=binary_kl_metrics(p,dict(model=q,naive=q),baseline_eps=.01)
