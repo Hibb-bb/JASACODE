@@ -11,8 +11,8 @@ Four protocol tests passed from a separately extracted source ZIP at commit `9b3
 - All eight suite/architecture training commands parse; the plotting table contains all 24 runs and context/node cells.
 - Extending fixed GPT-2 attention buffers preserves learned parameters and short-context predictions.
 
-The four paper PNGs and four response zoom PNGs are byte-identical to the existing figure-source PNGs.
-The supplied CSV is unchanged. Full response grids use the same recorded values and ranges;
+The four paper PNGs and three response zoom PNGs (mixed7, random7, random10) are byte-identical to the existing figure-source PNGs.
+The supplied CSV is unchanged. The disjoint response zoom and full response grids use the same recorded values and ranges;
 minor rendering differences are possible. These checks do not establish pixel identity with pages embedded in the submitted PDFs.
 
 Environment used for checks: Python 3.13, Torch 2.9.1, Transformers 4.57.3,
