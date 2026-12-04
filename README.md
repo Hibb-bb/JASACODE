@@ -43,8 +43,8 @@ python -m final_experiments.train train --suite mixed7 --arch theory --seed 1111
 
 The final KL protocol clips counting predictions to `[0.01,0.99]`.
 Transformer predictions retain only the numerical floor `1e-6`.
-Older scripts at the repository root include exploratory TV, smoothing, and nested-graph experiments.
-Use `final_experiments` for the final submission.
+This branch contains only the final reproduction workflow and its supporting files.
+Earlier exploratory scripts and results remain available in Git history.
 
 ## Checks and source export
 
