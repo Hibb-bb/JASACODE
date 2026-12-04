@@ -32,6 +32,8 @@ class EvalSpec:
     mask_value: int = 0  # fill value for hidden entries in the model input; must match training
     summary_only: bool = False  # save mean TV per context/node instead of per-episode predictions
     include_kl: bool = False
+    baseline_kl_eps: float = 1e-6
+    forward_batch_size: Optional[int] = None  # split inference without changing simulation draws
 
 
 def _compute_parent_cfg(
@@ -384,7 +386,10 @@ def evaluate_tv_over_context_with_baselines(
                     X_out = _build_icl_x(X_full, target_index=t, mask_value=spec.mask_value)
                     x_tensor = torch.as_tensor(X_out, dtype=torch.float32, device=device)
                     with torch.no_grad():
-                        logits = model(x_tensor)
+                        if spec.forward_batch_size is None:
+                            logits = model(x_tensor)
+                        else:
+                            logits = torch.cat([model(part) for part in x_tensor.split(spec.forward_batch_size)])
                         p_hat_model = torch.sigmoid(logits).detach().cpu().numpy().astype(np.float64)
                     tv_model = _tv_abs_binary_safe(p_hat_model, p_true)
 
@@ -421,7 +426,7 @@ def evaluate_tv_over_context_with_baselines(
                         predictions = {"model": p_hat_model, "naive": p_hat_naive, "bayes": p_hat_bayes}
                         if union_parent_idx is not None:
                             predictions["union_bayes"] = p_hat_union
-                        extra.update(binary_kl_metrics(p_true, predictions))
+                        extra.update(binary_kl_metrics(p_true, predictions, baseline_eps=spec.baseline_kl_eps))
 
                     if spec.summary_only:
                         values = {"tv_model": tv_model, "tv_naive": tv_naive, "tv_bayes": tv_bayes}

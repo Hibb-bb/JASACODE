@@ -1,46 +1,59 @@
 # Transformers Simulate MLE for Sequence Generation in Bayesian Networks
 
-This repository contains code to reproduce the experiments in "Transformers Simulate MLE for Sequence Generation in Bayesian Networks". The results in the paper for mix-structure training (Random DAG) experiments can be reproduced via the following instructions.
-For single-structure training, prediction-task training, and Sachs protein signaling, please refer to the `main` branch.
+This branch reproduces the final **graph-family experiments**: random DAGs with 7 and 10 nodes,
+mixed Chain/Tree/General graphs, and disjoint lag graphs. Models are trained with CE and evaluated with KL.
+It includes the theory model (2 layers, 1 head) and GPT-2 (12 layers, 8 heads).
+Single-graph and Sachs experiments are maintained separately by the collaborator and are outside this entry point.
 
 ## Environment Setup
 
 ```bash
-uv venv .venv
+uv sync --frozen
 source .venv/bin/activate
-uv sync
 ```
 
-## Experiments
+## Reproduce the final figures without training
 
-### Random DAG Training (Mixed-structure)
-
-Both experiments train one model per seed on
-Erdős–Rényi DAGs with edge probability `p ∈ [0.7, 1.0]`, context length 500,
-50k steps. After each array completes, submit the matching plotting job.
-
-### 7 nodes (3 seeds)
+The repository includes per-seed, per-node results used for the final graph-family figures.
+No checkpoints or original cluster paths are needed to plot them:
 
 ```bash
-sh train_random_dag_7node_dense_job.sh    # seeds {1111, 2222, 3333}
-sh plot_random_dag_7node_dense_job.sh     
+python -m final_experiments.plot --output outputs/final_figures
 ```
 
-Outputs: `runs/best/random_dag_7nodes_p0.7to1.0_ctx500/`
+This writes PDF and PNG files. Add `--kind paper` or `--kind response` for one document.
 
-### 10 nodes (5 seeds)
+| Final document | Figures | Output |
+|---|---|---|
+| Paper, Section 6.2 | 3, 4 | `random_dag_theory_grid_full`, `mixed_disjoint_theory_grid_full` |
+| Paper, Appendix F | 14, 15 | `random_dag_gpt2_grid_full`, `mixed_disjoint_gpt2_grid_full` |
+| Response letter | 5, 6 | `random7` / `random10` `*_grid_zoom500_2000` |
+| Response letter | 7, 8 | `mixed7` / `disjoint7` `*_grid_zoom300_500` |
+| Response letter appendix | 11–14 | The four `*_kl_clip001_grid_full` files |
+
+## Train and evaluate
+
+See [the reproduction guide](final_experiments/README.md) for exact settings, HPO,
+checkpoint evaluation, and retained predictions. Training requires a CUDA GPU.
+The command below only prints the training command; add `--execute` on a GPU node to run it.
 
 ```bash
-sh train_random_dag_10node_dense_job.sh         # {1111, 2222, 3333, 4444, 5555}
-sh plot_random_dag_10node_dense_5seeds_job.sh   
+python -m final_experiments.train train --suite mixed7 --arch theory --seed 1111
 ```
 
-Outputs: `runs/best/random_dag_10nodes_p0.7to1.0_ctx500/`
+The final KL protocol clips counting predictions to `[0.01,0.99]`.
+Transformer predictions retain only the numerical floor `1e-6`.
+Older scripts at the repository root include exploratory TV, smoothing, and nested-graph experiments.
+Use `final_experiments` for the final submission.
 
-## Outputs
+## Checks and source export
 
-Each plotting job produces, per run directory:
+```bash
+python -m final_experiments.test_protocol
+python -m final_experiments.export
+```
 
-- `final_eval_random_dags.png` — held-out random DAGs (Transformer / Bayesian / Naive / averaged across nodes), mean ± std over seeds.
-- `final_eval_fixed_{tree,chain,general}.png` — generalization to fixed structures.
-- `training_loss_agg.png` — aggregated training loss across seeds.
+The export includes committed reproduction code, the dependency lock, documentation, and plotting data.
+It excludes historical runs, checkpoints, manuscript files, and logs.
+The old anonymous links are not required to run this workflow.
+See [submission notes](final_experiments/SUBMISSION_NOTES.md) before updating the artifact checklist.

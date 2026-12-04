@@ -8,16 +8,17 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from prepare_reply_figures import block, curve, save, COLORS, LABELS
+from final_experiments.plotting import block, curve, save, COLORS, LABELS
+import hashlib
 
 PROJECT=Path(__file__).resolve().parent
 OUT=PROJECT/'rebuttal_second_round/paper_random_dag'
 SOURCE=PROJECT/'rebuttal_second_round/response_grid_package/plotted_data.csv'
 
-def main(kind='random',model='theory2L'):
-    out=OUT if model=='theory2L' else PROJECT/'rebuttal_second_round/paper_gpt2_appendix'
+def main(kind='random',model='theory2L',source=SOURCE,output=None):
+    out=Path(output) if output else (OUT if model=='theory2L' else PROJECT/'rebuttal_second_round/paper_gpt2_appendix')
     out.mkdir(parents=True,exist_ok=True)
-    data=pd.read_csv(SOURCE)
+    data=pd.read_csv(source)
     random=kind=='random'
     suites=['random7','random10'] if random else ['mixed7','disjoint7']
     data=data[(data.model==model)&data.suite.isin(suites)]
@@ -58,12 +59,14 @@ def main(kind='random',model='theory2L'):
     architecture='theory' if model=='theory2L' else 'gpt2'
     name=('random_dag_' if random else 'mixed_disjoint_')+architecture+'_grid_full'
     save(fig,out/name)
-    (out/(name+'_provenance.json')).write_text(json.dumps(dict(commit=os.environ['GIT_COMMIT'],source=str(SOURCE),model=model,seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
+    (out/(name+'_provenance.json')).write_text(json.dumps(dict(commit=os.environ.get('GIT_COMMIT','not supplied'),source=str(source),source_sha256=hashlib.sha256(Path(source).read_bytes()).hexdigest(),model=model,seeds=[1111,2222,3333],baseline_floor=.01,model_floor=1e-6),indent=2))
     print('PASS: '+name,flush=True)
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--model',choices=['theory2L','original'],default='theory2L')
+    parser.add_argument('--source',type=Path,default=SOURCE)
+    parser.add_argument('--output',type=Path)
     args=parser.parse_args()
-    main(model=args.model)
-    main('small',model=args.model)
+    main(model=args.model,source=args.source,output=args.output)
+    main('small',model=args.model,source=args.source,output=args.output)

@@ -24,13 +24,16 @@ def kl_divergence_safe(p_true, p_hat, eps=KL_EPS):
     return terms.sum(axis=-1)
 
 
-def binary_kl_metrics(p_true, predictions):
+def binary_kl_metrics(p_true, predictions, baseline_eps=KL_EPS):
+    if not 0 < baseline_eps < 0.5:
+        raise ValueError("baseline_eps must lie in (0, 0.5)")
     result = {}
     for name, q in predictions.items():
         q = np.asarray(q, dtype=np.float64)
-        result[f"kl_{name}"] = kl_divergence_safe(p_true, q)
+        eps = KL_EPS if name == "model" else baseline_eps
+        result[f"kl_{name}"] = kl_divergence_safe(p_true, q, eps=eps)
         result[f"kl_uniform_{name}"] = (~np.isfinite(q)).astype(float)
-        result[f"kl_clipped_{name}"] = (np.isfinite(q) & ((q < KL_EPS) | (q > 1-KL_EPS))).astype(float)
+        result[f"kl_clipped_{name}"] = (np.isfinite(q) & ((q < eps) | (q > 1-eps))).astype(float)
     return result
 
 
