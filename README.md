@@ -121,6 +121,9 @@ Next, modify `train.py` so it imports `get_sprinkler` from `data/graphs.py`.
 | `quick_plot_sachs.py` | Same style for real-Sachs eval outputs (e.g. under `runs/sachs_real_eval/…`). |
 | `plot_loss.py` | Loss and TV from Lightning `metrics.csv`. |
 | `plot_loss_runs.sh` | Calls `plot_loss.py` for tree / chain / general paths aligned with `pred.sh` defaults. |
+| `plot_rebuttal.py` | Rebuttal runs (`runs_rebuttal/`) → per-config 2x2 figures; `--metric {tv,kl}`, `--loss {tv,bce}`, `--x-range MIN MAX`. |
+| `plot_grid.py` | 3x2 grid (rows chain / tree / general, columns 5 / 7 nodes) of the theory-model 2x2 blocks. |
+| `plot_grid_sachs.py` | 3x2 grid of six Sachs conditions, one 2x2 block per condition. |
 
 ___
 
@@ -154,5 +157,73 @@ python plot_rebuttal.py                                        # -> imgs/rebutta
 | B | train_pred.py | gpt2 L4 H8 D256 | cross-entropy |
 | C1 | train_pred.py | gpt2 L2 H1 D256 | cross-entropy |
 | C2 (+w256) | train_pred.py | theory L2 H1 | cross-entropy |
+| A2_alt | train.py | theory L2 H1 (tree5, chain5, general7) | TV |
+| C2_alt | train_pred.py | theory L2 H1 (tree5, chain5, general7) | cross-entropy |
+| sachs_thm_ce_ts5000 | train_sachs.py | theory L2 H1 D69 (Sachs, K=3) | cross-entropy |
 
 Outputs land in `runs_rebuttal/{tv,bce}/<graph>/seed_<s>/<ctx>/<model_tag>/...`.
+
+### Cross-entropy training of the theory model (main results)
+
+The main results train the Theorem 4.1 model (`--arch theory`, 2 layers, 1 head, width `(2N+1)d`)
+with the cross-entropy loss on the realized target value, and evaluate with
+KL(p_true || p_hat) in nats (predictions clipped to [1e-6, 1-1e-6]; an undefined
+count-based baseline is replaced by the uniform distribution). TV results go in the appendix.
+
+- Single structure training (graphs: `chain`, `tree`, `general` (5 node), `chain5`, `tree5`, `general7`) <br>
+```bash
+  python train_pred.py \
+    --arch theory \
+    --num-layers 2 \
+    --batch-size 128 \
+    --context-len 500 \
+    --train-step 50000 \
+    --train-size 20000 \
+    --test-size 5000 \
+    --warmup-steps 2000 \
+    --min-lr 1e-6 \
+    --init-lr 3e-4 \
+    --cpt-prior uniform \
+    --no-plot \
+    --output-dir runs_rebuttal/bce \
+    --graph chain \
+    --seeds 1111
+```
+or submit all graphs x 5 seeds:
+```bash
+sbatch --array=1-15 slurm/array.sbatch slurm/configs/C2.txt       # tree, chain (7 node), general (5 node)
+sbatch --array=1-15 slurm/array.sbatch slurm/configs/C2_alt.txt   # tree5, chain5, general7
+```
+
+- Sachs task with cross-entropy (`--loss ce`), then evaluation on the real conditions <br>
+```bash
+  python train_sachs.py \
+    --arch theory \
+    --loss ce \
+    --num-layers 2 \
+    --train-step 100000 \
+    --batch-size 64 \
+    --context-len 1000 \
+    --train-size 5000 \
+    --seed 1111 \
+    --output-dir runs_sachs_thm
+
+  python eval_sachs_real.py \
+    --ckpt-path runs_sachs_thm/sachs/seed_1111/1000/theory_L2H1D69_ce/5000/logs/version_<v>/checkpoints/best.ckpt \
+    --disc-data-dir Sachs/disc_data \
+    --output-dir runs_sachs_thm/kl/real_theory_L2H1D69_ce_ts5000/seed_1111 \
+    --seed 1111
+```
+or `sbatch --array=1-5 slurm/array.sbatch slurm/configs/sachs_thm_ce_ts5000.txt` (training + TV evaluation),
+then `sbatch --array=1-15 slurm/array.sbatch slurm/configs/sachs_kl_eval.txt` (KL re-evaluation of all Sachs theory checkpoints).
+
+- Figures (KL; use `--metric tv` for the TV versions and `--x-range 300 500` for the zoomed-in versions) <br>
+```bash
+python plot_rebuttal.py --metric kl --loss bce --out imgs/rebuttal_kl_bce              # one 2x2 figure per graph
+python plot_grid.py --loss bce --metric kl --out figures_thm/grid/kl_ce.png           # 3x2 grid, CE-trained
+python plot_grid.py --loss tv  --metric kl --out figures_thm/grid/kl_trained_tv.png   # 3x2 grid, TV-trained
+python quick_plot_sachs.py --metric kl \
+    --base-dir runs_sachs_thm/kl/real_theory_L2H1D69_ce_ts5000 \
+    --out-dir imgs/sachs_kl/real_theory_L2H1D69_ce_ts5000                             # one figure per condition
+python plot_grid_sachs.py --metric kl --out figures_thm/grid/sachs_kl_ce.png          # 3x2 grid of six conditions
+```
